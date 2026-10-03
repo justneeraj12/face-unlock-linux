@@ -221,12 +221,12 @@ This test runs:
 
     ./scripts/test-auth-reasons.sh
 
-It verifies fail-closed auth reasons:
+It verifies that default daemon configuration returns
+`authentication_disabled` without consuming a biometric attempt.
 
-- template_missing
-- template_not_decryptable
-- key_missing
-- matcher_not_implemented
+The `authentication_controller` CTest independently covers matching and
+non-matching profiles, two-frame agreement, candidate limits, profile-load
+failure, unsafe thresholds, and camera release before success.
 
 The test uses daemon --serve mode and temporary HOME/XDG_RUNTIME_DIR directories.
 

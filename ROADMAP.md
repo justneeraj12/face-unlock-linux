@@ -39,8 +39,11 @@ The immediate goal is a complete non-PAM enrollment and verification pipeline.
 - [x] Add held-out enrollment validation before committing a profile
 - [ ] Benchmark end-to-end latency, memory, and thermal behavior
 - [ ] Evaluate false accept and false reject behavior on consented local data
+- [x] Add bounded native authentication with multi-frame agreement
+- [x] Require camera release before returning authentication success
 
-Authentication remains fail-closed throughout this phase.
+Authentication is disabled by default and fails closed when enabled inputs are
+missing or invalid.
 
 ## Next phase: enrollment validation and polish
 
@@ -68,9 +71,9 @@ PIN fallback.
 
 - reviewed redistribution rights for model weights
 - versioned Debian packaging with runtime dependencies
-- one-command package installation
-- first-run GUI setup
-- user service configuration
+- [x] interactive one-command package/source setup
+- [x] first-run GUI handoff
+- [x] user service configuration
 - explicit, reversible PAM opt-in
 - tested uninstall and rollback
 - Intel and AMD laptop compatibility matrix
@@ -88,9 +91,9 @@ differ:
 - display manager or greeter
 - encrypted-home and pre-login environments
 
-The lock-screen policy, on-demand camera lease, and guarded Hyprlock PAM
-planning are implemented, but biometric decisions, automatic Hyprlock
-submission, status rendering, and actual unlock integration remain pending.
+The lock-screen policy, on-demand camera lease, bounded biometric decision, and
+guarded Hyprlock PAM flow are implemented. Automatic Hyprlock submission,
+status rendering, and lock-appearance scanning remain pending.
 Each integration requires its own threat review, fallback path, and rollback
 test before it can be enabled.
 

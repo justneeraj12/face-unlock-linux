@@ -86,19 +86,18 @@ The tool does not store raw images.
 
 The placeholder contains no biometric data.
 
-Real enrollment and matching are not implemented yet.
+Native enrollment and matching use a different, versioned face-profile payload.
 
 ## Auth reason behavior
 
-When no template exists, auth responses should include:
+With default configuration, auth responses include:
 
-    reason template_missing
+    reason authentication_disabled
 
-When a placeholder template exists, auth responses should include:
+When authentication is explicitly enabled, a legacy placeholder is rejected as
+an invalid profile rather than treated as biometric enrollment.
 
-    reason matcher_not_implemented
-
-This still does not mean real matching is implemented.
+    reason profile_load_failed
 
 ## Enrollment manifest relationship
 
@@ -224,6 +223,6 @@ Auth responses use template/key state to return more specific fail-closed reason
 - template_not_decryptable
 - key_missing
 - template_decrypt_failed
-- matcher_not_implemented
+- profile_load_failed
 
-This does not implement real matching.
+Only profiles committed by native enrollment can reach matching.

@@ -102,9 +102,9 @@ In another terminal:
     ./scripts/test-socket-client.sh camera_status
     ./scripts/test-socket-client.sh auth
 
-Default auth should fail closed. Depending on local template state, the reason
-will be template_missing, key_missing, template_decrypt_failed, or
-matcher_not_implemented.
+Default auth should fail closed with `authentication_disabled`. When native
+authentication is explicitly enabled, missing or invalid profile inputs still
+fail closed before camera matching begins.
 
 ## PAM fake service test
 

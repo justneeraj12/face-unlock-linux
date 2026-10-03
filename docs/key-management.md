@@ -204,13 +204,15 @@ The daemon auth operation now considers template decryptability.
 
 Possible fail-closed reasons include:
 
+- authentication_disabled
 - template_missing
 - template_not_decryptable
 - key_missing
 - template_decrypt_failed
-- matcher_not_implemented
+- profile_load_failed
 
-Even when a development-key placeholder decrypts successfully, auth still fails with matcher_not_implemented until real matching exists.
+Even when a legacy placeholder decrypts successfully, it is not a valid face
+profile and cannot authenticate.
 
 ## Auth reason integration test
 

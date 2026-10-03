@@ -1,11 +1,12 @@
 # Project Status
 
-face-unlock-linux is at v0.2.0-beta.1 for developer and hardware testing. It is
-working enrollment infrastructure, not production-ready biometric authentication.
+The latest published release is v0.2.0-beta.1. Current development source adds
+bounded CPU authentication and interactive setup, but it is not yet
+production-ready biometric authentication.
 
 ## Current focus
 
-The current phase is calibrating and benchmarking the native CPU enrollment
+The current phase is validating and benchmarking the native CPU authentication
 pipeline:
 
 - YuNet detection is already implemented in C++
@@ -15,10 +16,13 @@ pipeline:
 - the Qt GUI drives consent-gated enrollment and encrypted commit
 - the Qt GUI includes a low-cost dot-matrix scanner with an offscreen test
 - independent held-out samples gate storage for every pose
-- real authentication matching remains disabled
+- a conservative matcher requires two matching qualified frames
+- each request is bounded to three qualified candidates and 2.8 seconds
+- the camera must close before success is returned
+- default configuration remains disabled until setup passes a live check
 
-The next bounded implementation slice is repeatable end-to-end benchmarking
-and threshold calibration, followed by privacy-safe live-preview design.
+The next release gates are on-device positive/negative testing, threshold
+calibration, presentation-attack evaluation, and Hyprlock-native autostart.
 
 ## Implemented
 
@@ -33,6 +37,7 @@ and threshold calibration, followed by privacy-safe live-preview design.
 - same-user policy
 - explicit development-only root auth peer policy
 - bounded failed-attempt state
+- 30-second cooldown after three failed biometric requests
 - deterministic lock-screen policy and on-demand camera lifecycle operations
 - clean signal handling
 
@@ -55,6 +60,10 @@ and threshold calibration, followed by privacy-safe live-preview design.
 - atomic 0600 encrypted profile, development key, and manifest writes
 - held-out pose validation with storage-layer enforcement and manifest evidence
 - camera-free latency benchmark
+- fail-closed encrypted-profile authentication controller
+- multi-frame agreement and conservative configurable cosine threshold
+- camera release before authentication success
+- deterministic positive, negative, profile-error, and unsafe-policy tests
 
 ### PAM and safety
 
@@ -66,6 +75,7 @@ and threshold calibration, followed by privacy-safe live-preview design.
 - fake PAM test flow
 - guarded sudo planning, backup, apply, and rollback scripts
 - guarded Hyprlock PAM planning, apply refusal, backup, and rollback tooling
+- four-second Hyprlock PAM budget for cold camera startup and bounded matching
 
 ### Storage and GUI
 
@@ -76,23 +86,26 @@ and threshold calibration, followed by privacy-safe live-preview design.
 - adaptive 20 FPS dot-matrix scanner that stops its timer while idle or hidden
 - separately confirmed encrypted commit and complete local profile/key Forget Me flow
 - GUI-inclusive CPack Debian packages, desktop launcher, and systemd user service assets
+- interactive `face-unlock-setup` orchestration with rollback-on-validation-failure
 
 ## Not implemented
 
-- calibrated thresholded authentication decisions
 - calibrated acceptance thresholds
 - liveness or presentation-attack defense
 - production key management
 - production sudo authentication
 - automatic Hyprlock submission, status/illumination rendering, or actual unlock integration
 - display-manager integration
-- one-command end-user installation
 - automatic, production-safe PAM configuration
 
 ## Authentication behavior
 
-Normal authentication remains fail-closed. With a valid placeholder template,
-the daemon reports matcher_not_implemented rather than approving authentication.
+Normal authentication remains fail-closed. It returns
+`authentication_disabled` unless configuration explicitly enables the native
+controller. Setup enables it only after enrollment, then requires a live match
+before offering Hyprlock PAM integration. Requests with a qualified non-match
+consume one of three attempts; configuration, profile, camera, and quality-only
+failures do not.
 
 The following flags exist only for controlled development:
 
@@ -148,5 +161,6 @@ Not safe as a daily authentication replacement:
 - treating RGB face detection as liveness
 - manually editing production PAM files
 - enabling login or lock-screen integration
+- relying on ordinary RGB matching as spoof-resistant liveness
 
 See the [roadmap](../ROADMAP.md) for the remaining implementation gates.

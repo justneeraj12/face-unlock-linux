@@ -13,8 +13,9 @@ with a guided head-turn flow, and use without depending on CUDA, discrete GPU
 drivers, or cloud services. Intel and AMD laptop CPUs are the primary runtime
 target.
 
-> This repository is still a development prototype. Real biometric matching,
-> liveness protection, and production PAM integration are not finished. It
+> This repository is still a development prototype. Bounded biometric matching
+> is implemented on the development branch, but liveness protection, calibrated
+> accuracy, and production PAM integration are not finished. It
 > must not be used as the only authentication method.
 
 ![Dot-matrix enrollment scanner](docs/assets/scanner-beta.png)
@@ -56,8 +57,10 @@ Enrollment does not fine-tune a neural network. Pretrained CPU models process
 many frames, reject poor or duplicate samples, and build a compact user profile
 from normalized embeddings.
 
-The project is being built in small, testable stages. A one-command production
-installer is a goal, not a capability of the current release.
+The project is being built in small, testable stages. Current source and the
+next package include an interactive one-command setup flow; it is deliberately
+not an unattended production installer because enrollment and PAM opt-in need
+human confirmation.
 
 ## Project map
 
@@ -103,15 +106,15 @@ mindmap
 | Camera | on-demand OpenCV/V4L2 lease; one-shot and manual loop diagnostics |
 | Detection | CPU YuNet in C++; noop and Haar fallbacks |
 | Detection output | boxes, confidence, five landmarks, latency |
-| Recognition | native quality/score pipeline; acceptance threshold disabled |
+| Recognition | native quality gates and conservative configurable CPU matcher |
 | Enrollment | daemon-owned five-pose training, independent held-out validation, and encrypted commit |
 | Profile builder | C++ and Python; versioned encrypted round-trip tested |
 | IPC | UNIX socket with mode 0600 and peer credential checks |
 | PAM | minimal C IPC client with bounded timeout |
 | Templates | libsodium-encrypted native profiles; development key tooling only |
 | GUI | Qt6 enrollment client with a low-cost dot-matrix scanner, guided poses, quality feedback, commit, and Forget Me |
-| Authentication | fail-closed; real matcher not connected |
-| Lock screen | bounded policy and camera lease; guarded Hyprlock PAM planning; automatic unlock pending |
+| Authentication | fail-closed; two matching frames, three-candidate limit, 2.8 s deadline, camera release before success |
+| Lock screen | guarded Hyprlock PAM integration after live validation; automatic lock-appearance unlock pending upstream/native work |
 | Liveness | not implemented |
 | Packaging | GUI-inclusive Ubuntu 24.04/26.04 developer-beta packages |
 
@@ -163,7 +166,7 @@ flowchart LR
         Frame["Latest frame<br/>memory only"]
         YuNet["YuNet CPU detector"]
         SFace["SFace CPU embedding"]
-        Matcher["Quality gates and profile scoring<br/>threshold disabled"]
+        Matcher["Quality gates and profile scoring<br/>conservative threshold"]
         Decision["Explicit auth decision<br/>fail closed"]
         Crypto["Encrypted per-user profile<br/>development key"]
     end
@@ -193,7 +196,8 @@ flowchart LR
 ```
 
 Solid connections are implemented infrastructure. The GUI drives enrollment but
-does not receive camera frames; authentication acceptance stays disabled.
+does not receive camera frames. Authentication stays disabled in default config
+until setup completes enrollment and a live validation.
 
 The PAM module never opens the camera or loads a model. Heavy work stays in the
 unprivileged daemon. The socket uses mode 0600 and SO_PEERCRED checks.
@@ -288,7 +292,29 @@ In another terminal:
     ./scripts/test-socket-client.sh auth
 
 Enrollment capture accepts at most one qualified sample per request. The auth
-request must still fail because thresholded authentication is not enabled.
+request fails closed until `authentication_enabled` is explicitly set after
+enrollment.
+
+## Interactive one-command setup
+
+After installing a package built from current source, run:
+
+    face-unlock-setup
+
+From a source build, run:
+
+    ./scripts/face-unlock-setup.sh
+
+The command downloads checksum-pinned CPU models, writes a fail-closed user
+configuration, starts the user daemon, opens guided enrollment, and performs a
+live authentication check. Only after an explicit match that reports the camera
+released does it offer the guarded Hyprlock diff/apply flow. A failed check
+disables authentication again and never changes PAM.
+
+Use `--dry-run` to inspect resolved paths without changing files or services.
+Current Hyprlock PAM integration still requires the lock screen to invoke PAM;
+automatic scanning immediately when the lock appears needs reviewed native or
+D-Bus support in Hyprlock.
 
 ## Guided enrollment prototype
 
@@ -313,7 +339,7 @@ flowchart LR
 
     Profile --> Validate["Independent held-out<br/>pose checks"]
     Validate --> Encrypt["Encrypt and atomically commit"]
-    Encrypt --> Ready["Profile enrolled<br/>auth still disabled"]
+    Encrypt --> Ready["Profile enrolled<br/>ready for live validation"]
 
     classDef implemented fill:#d5f5e3,stroke:#1e8449,color:#111
 
@@ -322,7 +348,7 @@ flowchart LR
 
 The native daemon and Qt client implement this enrollment pipeline. Held-out
 samples are scored and discarded rather than added to the stored centroids.
-Authentication acceptance remains deliberately disabled.
+Authentication remains disabled until the setup flow passes live validation.
 
 Run it with:
 
@@ -374,16 +400,17 @@ sequenceDiagram
     Module->>Daemon: Local auth request with timeout
     Daemon->>Daemon: Verify peer credentials and retry limits
 
-    alt Current development state
-        Daemon-->>Module: Fail - matcher_not_implemented
+    alt Authentication disabled or inputs invalid
+        Daemon-->>Module: Explicit fail-closed reason
         Module-->>Service: PAM_AUTH_ERR
         Service->>Password: Continue to fallback
-    else Future validated recognition path
-        Daemon->>Camera: Read a fresh frame
+    else Native authentication enabled
+        Daemon->>Camera: Open on demand and read fresh frames
         Camera-->>Daemon: Frame or camera error
-        Daemon->>Pipeline: Detect, align, embed, quality, liveness
+        Daemon->>Pipeline: Detect, align, embed, and quality gate
         Daemon->>Profile: Decrypt and compare
-        alt Every required check passes
+        alt Two qualified frames match
+            Daemon->>Camera: Close and clear frames
             Daemon-->>Module: Explicit success
             Module-->>Service: PAM_SUCCESS
         else Any check fails or times out
@@ -393,6 +420,9 @@ sequenceDiagram
         end
     end
 ```
+
+The current RGB pipeline does not provide liveness or presentation-attack
+resistance. Multi-frame agreement is a stability check, not spoof protection.
 
 No detector result by itself can authenticate a user. Camera, model, profile,
 quality, threshold, liveness, peer-policy, and timeout checks must all succeed.

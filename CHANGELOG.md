@@ -6,7 +6,25 @@ This project follows a lightweight changelog format inspired by Keep a Changelog
 
 ## Unreleased
 
-No changes yet.
+### Added
+
+- Bounded CPU authentication controller using encrypted multi-pose profiles,
+  native quality gates, two-frame agreement, and a three-candidate limit.
+- Camera-release-before-success invariant with deterministic positive and
+  negative controller tests.
+- Three-attempt limit with a 30-second cooldown instead of a daemon-lifetime
+  lockout.
+- Interactive `face-unlock-setup` flow for pinned models, user service,
+  enrollment, live validation, and guarded Hyprlock opt-in.
+
+### Changed
+
+- Authentication is controlled by explicit fail-closed configuration and stays
+  disabled by default.
+- Hyprlock PAM timeout is four seconds to cover cold camera startup plus the
+  bounded 2.8-second authentication request.
+- New enrollment held-out validation uses the same conservative 0.50 cosine
+  floor as default authentication.
 
 ## v0.2.0-beta.1 - 2026-10-02
 

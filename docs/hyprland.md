@@ -26,11 +26,12 @@ package, the service delegates password authentication through:
 
 The safe proposed addition is placed before that fallback:
 
-    auth sufficient pam_face_unlock.so timeout_ms=1000
+    auth sufficient pam_face_unlock.so timeout_ms=4000
     auth include login
 
-A failed face request therefore continues to the existing password stack.
-Nothing in the repository applies this change automatically.
+A failed face request therefore continues to the existing password stack. The
+setup command offers this guarded change only after a live match; it still
+prints the exact diff and requires typed confirmations.
 
 Hyprlock 0.9 normally submits PAM authentication after user input and Enter.
 Adding a PAM module does not create Android-style automatic background unlock.
@@ -71,8 +72,8 @@ The guarded installer is also dry-run by default:
 
 Its `--apply` mode requires the multiarch PAM module, daemon socket, explicit
 biometric success, recognizable password fallback, and typed confirmation. It
-explicitly rejects `dev_allow_camera_ready` success and currently refuses to
-apply because production biometric decisions remain disabled.
+explicitly rejects `dev_allow_camera_ready` success and refuses to apply unless
+the daemon returns a non-development biometric success.
 
 Rollback tooling is prepared for future controlled tests:
 
@@ -106,8 +107,7 @@ Safe today:
 
 Not enabled today:
 
-- real face-auth success
 - automatic Hyprlock unlocking
-- live PAM modification
+- unattended PAM modification
 - greetd or display-manager login integration
 - low-light lock-surface illumination

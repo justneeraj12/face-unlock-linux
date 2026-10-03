@@ -17,7 +17,11 @@ Example:
       "detector_backend": "noop",
       "detector_model_path": "",
       "recognizer_model_path": "",
-      "max_auth_attempts": 3
+      "max_auth_attempts": 3,
+      "authentication_enabled": false,
+      "authentication_threshold": 0.50,
+      "authentication_timeout_ms": 2800,
+      "authentication_required_matches": 2
     }
 
 ## camera_index
@@ -52,7 +56,8 @@ Allowed range:
 
     1 through 10
 
-The counter resets when the daemon restarts.
+After the limit is reached, the counter resets following a 30-second cooldown
+or an explicit password-start/cancel event.
 
 ## Write default config
 
@@ -70,9 +75,9 @@ The config file is written with mode:
 
 ## Safety
 
-The config file does not currently enable authentication success.
-
-Default auth remains fail-closed.
+Default auth remains fail-closed because `authentication_enabled` defaults to
+false. The setup flow changes it only after enrollment and disables it again if
+live validation fails.
 
 Development auth is still controlled separately by:
 
@@ -90,12 +95,25 @@ Default:
 
 Behavior:
 
-- failed auth requests increment an in-memory counter
+- qualified non-matching auth requests increment an in-memory counter
+- missing inputs, camera errors, and quality-only failures do not consume it
 - when the counter reaches max_auth_attempts, later auth requests return too_many_attempts
-- successful development-only auth resets the counter
-- restarting the daemon resets the counter
+- successful auth resets the counter
+- password fallback, daemon restart, or the 30-second cooldown resets it
 
-This is a scaffold for future retry and fallback behavior.
+Password fallback remains available throughout.
+
+## Native authentication fields
+
+`authentication_enabled` must be true before encrypted-profile matching can
+run. `authentication_threshold` accepts 0.363 through 0.95; 0.50 is the
+conservative uncalibrated default. `authentication_timeout_ms` accepts 500
+through 5000 ms, and `authentication_required_matches` accepts one through
+three qualified frames. The shipped setup uses 2800 ms and two matches.
+
+These values are development defaults, not measured false-accept or
+presentation-attack guarantees. Do not lower the threshold for a release
+without a documented calibration dataset and threat review.
 
 ## detector_backend
 

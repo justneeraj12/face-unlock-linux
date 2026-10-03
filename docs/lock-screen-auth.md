@@ -3,8 +3,8 @@
 This document defines the bounded authentication policy intended for a future
 session-locker integration, with Hyprlock as the primary current target. The
 policy controller and on-demand camera lease are implemented and tested.
-Biometric matching, screen illumination, and unlock approval are not connected
-yet.
+Biometric matching is connected to the daemon `auth` operation. Screen
+illumination and automatic lock-appearance submission are not connected yet.
 
 ## Policy
 
@@ -13,7 +13,7 @@ A lock-screen attempt has these defaults:
 | Setting | Default |
 |---|---:|
 | Qualified face candidates | 3 maximum |
-| Recognition window | 1000 ms |
+| End-to-end deadline | 2800 ms |
 | Illumination settle time | 200 ms |
 | Low-light luma threshold | 50/255 |
 | Password fallback | Always available |
@@ -35,9 +35,9 @@ stateDiagram-v2
     Comparing --> Unlocked: match and all checks pass
     Comparing --> WaitingForFrame: mismatch and candidates remain
     Comparing --> Password: third qualified mismatch
-    WaitingForFrame --> Password: 1000 ms deadline
-    IlluminationRequested --> Password: 1000 ms deadline
-    IlluminationSettling --> Password: 1000 ms deadline
+    WaitingForFrame --> Password: 2800 ms deadline
+    IlluminationRequested --> Password: 2800 ms deadline
+    IlluminationSettling --> Password: 2800 ms deadline
     WaitingForFrame --> Cancelled: password entry starts
     IlluminationRequested --> Cancelled: password entry starts
     IlluminationSettling --> Cancelled: password entry starts
@@ -79,8 +79,9 @@ lock-screen attempt and release it on every terminal path:
 Daemon mode now starts with the camera closed. `lockscreen_start` creates a new
 lease generation, clears every stale frame, opens the OpenCV/V4L2 source, and
 reports cold-open and first-frame latency. Camera open and first-frame warm-up
-each have a 1500 ms policy limit. The 1000 ms recognition window begins only
-after the first usable frame, then the handle and in-memory frame are released.
+each have a 1500 ms policy limit. The 2800 ms authentication deadline covers
+cold startup, quality gating, and matching. The handle and in-memory frame are
+released on every terminal path and before success is returned.
 
 `lockscreen_cancel` and `lockscreen_password_started` request immediate release.
 The latter records `password_started` as the terminal reason. The release call
@@ -97,10 +98,10 @@ A same-user client can query:
 
 The response exposes protocol version 1 and the policy constants. It reports:
 
-    "implementation_status":"policy_ready_integration_pending"
+    "implementation_status":"pam_ready_native_autostart_pending"
 
-This operation is read-only. It cannot start authentication, illuminate the
-screen, or unlock a session.
+This operation is read-only. It cannot illuminate the screen or unlock a
+session.
 
 Camera-lifecycle development operations are:
 
@@ -108,9 +109,9 @@ Camera-lifecycle development operations are:
     ./scripts/test-socket-client.sh camera_status
     ./scripts/test-socket-client.sh lockscreen_password_started
 
-They require same-user socket access and manage camera lifetime only. They do
-not run matching or return an authentication decision. A privacy-safe local
-measurement is available with:
+They require same-user socket access and manage camera lifetime only. The
+separate `auth` operation owns its own bounded camera lease and returns the
+explicit match decision. A privacy-safe local measurement is available with:
 
     ./scripts/benchmark-camera-lease.sh --camera 0
 
