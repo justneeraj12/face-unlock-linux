@@ -110,7 +110,7 @@ int main() {
             snapshot.cols == 64 && snapshot.rows == 48,
             "active camera snapshot failed");
 
-    const auto invalid_duration = manager.start(60001);
+    const auto invalid_duration = manager.start(300001);
     require(!invalid_duration.accepted &&
             invalid_duration.reason == "invalid_active_duration",
             "unsafe camera lease duration was accepted");

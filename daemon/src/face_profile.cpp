@@ -250,14 +250,15 @@ std::string pose_slot_name(PoseSlot pose) {
   return "unknown";
 }
 
-PoseSlot classify_pose(const DetectionBox& detection) {
+PoseEstimate estimate_pose(const DetectionBox& detection) {
+  PoseEstimate estimate;
   if (detection.landmarks.size() != 5) {
-    return PoseSlot::Unknown;
+    return estimate;
   }
 
   for (const cv::Point2f& point : detection.landmarks) {
     if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
-      return PoseSlot::Unknown;
+      return estimate;
     }
   }
 
@@ -277,20 +278,26 @@ PoseSlot classify_pose(const DetectionBox& detection) {
   const double eye_to_mouth = std::max(mouth_mid_y - eye_mid_y, 1.0);
   const double yaw = (nose.x - eye_mid_x) / eye_span;
   const double pitch = (nose.y - eye_mid_y) / eye_to_mouth;
+  estimate.valid = true;
+  estimate.yaw = yaw;
+  estimate.pitch = pitch;
 
   if (yaw <= -0.16) {
-    return PoseSlot::Left;
+    estimate.pose = PoseSlot::Left;
+  } else if (yaw >= 0.16) {
+    estimate.pose = PoseSlot::Right;
+  } else if (pitch <= 0.44) {
+    estimate.pose = PoseSlot::Up;
+  } else if (pitch >= 0.58) {
+    estimate.pose = PoseSlot::Down;
+  } else {
+    estimate.pose = PoseSlot::Center;
   }
-  if (yaw >= 0.16) {
-    return PoseSlot::Right;
-  }
-  if (pitch <= 0.40) {
-    return PoseSlot::Up;
-  }
-  if (pitch >= 0.62) {
-    return PoseSlot::Down;
-  }
-  return PoseSlot::Center;
+  return estimate;
+}
+
+PoseSlot classify_pose(const DetectionBox& detection) {
+  return estimate_pose(detection).pose;
 }
 
 void validate_face_profile(const FaceProfile& profile) {

@@ -49,7 +49,7 @@ Enrollment start fails closed unless all of these are available:
 - CPU SFace embedder
 - same-user socket peer
 
-The enrollment camera lease is bounded to 45 seconds. It closes immediately
+The enrollment camera lease is bounded to three minutes. It closes immediately
 when the pose profile becomes ready, on cancel, on commit, or on camera failure.
 
 ## Socket operations

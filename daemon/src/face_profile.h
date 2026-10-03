@@ -22,6 +22,13 @@ enum class PoseSlot : std::uint8_t {
   Unknown = 255,
 };
 
+struct PoseEstimate {
+  bool valid = false;
+  PoseSlot pose = PoseSlot::Unknown;
+  double yaw = 0.0;
+  double pitch = 0.0;
+};
+
 struct AddSampleResult {
   bool accepted = false;
   std::string reason;
@@ -50,6 +57,7 @@ struct FaceProfile {
 };
 
 std::string pose_slot_name(PoseSlot pose);
+PoseEstimate estimate_pose(const DetectionBox& detection);
 PoseSlot classify_pose(const DetectionBox& detection);
 
 void validate_face_profile(const FaceProfile& profile);

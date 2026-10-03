@@ -222,12 +222,14 @@ void applyEnrollmentSnapshot(
     : QStringLiteral("pending");
   ui.metrics->setText(
     QStringLiteral(
-      "Last frame: faces %1 - pose %2 - quality %3 - "
-      "luma %4 - sharpness %5 - detector %6 ms - embedding %7 ms\n"
-      "Held-out validation: %8% - lowest similarity %9 - required %10"
+      "Last frame: faces %1 - pose %2 (yaw %3, pitch %4) - quality %5 - "
+      "luma %6 - sharpness %7 - detector %8 ms - embedding %9 ms\n"
+      "Held-out validation: %10% - lowest similarity %11 - required %12"
     ).arg(
       QString::number(snapshot.facesDetected),
       snapshot.pose,
+      QString::number(snapshot.poseYaw, 'f', 2),
+      QString::number(snapshot.posePitch, 'f', 2),
       snapshot.qualityReason,
       QString::number(snapshot.meanLuma, 'f', 1),
       QString::number(snapshot.sharpness, 'f', 1),

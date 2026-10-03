@@ -193,6 +193,10 @@ EnrollmentSnapshot parseEnrollmentResponse(const QString& response) {
     object.value(QStringLiteral("detector_ms")).toDouble();
   snapshot.embeddingMs =
     object.value(QStringLiteral("embedding_ms")).toDouble();
+  snapshot.poseYaw =
+    object.value(QStringLiteral("pose_yaw")).toDouble();
+  snapshot.posePitch =
+    object.value(QStringLiteral("pose_pitch")).toDouble();
   snapshot.meanLuma =
     object.value(QStringLiteral("mean_luma")).toDouble();
   snapshot.sharpness =
@@ -326,6 +330,7 @@ int enrollmentParserSelfTest() {
     "\"minimum_validation_similarity\":0.45,"
     "\"missing_poses\":[\"right\",\"up\",\"down\"],"
     "\"sample_accepted\":true,\"pose\":\"left\","
+    "\"pose_yaw\":-0.20,\"pose_pitch\":0.51,"
     "\"faces_detected\":1,\"detector_ms\":4.5,\"embedding_ms\":9.5,"
     "\"quality_reason\":\"approved\",\"mean_luma\":110.0,"
     "\"sharpness\":45.0,\"face_area_ratio\":0.20,"
@@ -350,7 +355,8 @@ int enrollmentParserSelfTest() {
     "\"lowest_validation_similarity\":0.88,"
     "\"minimum_validation_similarity\":0.45,"
     "\"missing_poses\":[],\"sample_accepted\":false,"
-    "\"pose\":\"unknown\",\"faces_detected\":0,"
+    "\"pose\":\"unknown\",\"pose_yaw\":0,\"pose_pitch\":0,"
+    "\"faces_detected\":0,"
     "\"detector_ms\":0,\"embedding_ms\":0,"
     "\"quality_reason\":\"not_evaluated\",\"mean_luma\":0,"
     "\"sharpness\":0,\"face_area_ratio\":0,\"key_created\":true}"

@@ -114,7 +114,7 @@ CameraLeaseStartResult CameraLeaseManager::start(int active_duration_ms) {
   CameraLeaseStartResult result;
   const int requested_duration = active_duration_ms == 0 ?
     policy_.active_duration_ms : active_duration_ms;
-  if (requested_duration < 100 || requested_duration > 60000) {
+  if (requested_duration < 100 || requested_duration > 300000) {
     result.state = state_;
     result.generation = generation_;
     result.reason = "invalid_active_duration";

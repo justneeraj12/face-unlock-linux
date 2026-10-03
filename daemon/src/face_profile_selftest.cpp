@@ -51,11 +51,19 @@ int main() {
           PoseSlot::Left ||
         face_unlock::classify_pose(detection(54.0F, 60.0F)) !=
           PoseSlot::Right ||
-        face_unlock::classify_pose(detection(50.0F, 54.0F)) !=
+        face_unlock::classify_pose(detection(50.0F, 57.0F)) !=
           PoseSlot::Up ||
-        face_unlock::classify_pose(detection(50.0F, 66.0F)) !=
+        face_unlock::classify_pose(detection(50.0F, 64.0F)) !=
           PoseSlot::Down) {
       throw std::runtime_error("pose classification failed");
+    }
+
+    const face_unlock::PoseEstimate up_estimate =
+      face_unlock::estimate_pose(detection(50.0F, 57.0F));
+    if (!up_estimate.valid || up_estimate.pose != PoseSlot::Up ||
+        std::abs(up_estimate.yaw) > 0.001 ||
+        std::abs(up_estimate.pitch - 0.425) > 0.001) {
+      throw std::runtime_error("pose diagnostics failed");
     }
 
     face_unlock::FaceProfileBuilder builder(

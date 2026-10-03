@@ -1255,7 +1255,9 @@ std::string enrollment_response(
            << ",\"sample_accepted\":"
            << (result.sample_accepted ? "true" : "false")
            << ",\"pose\":\"" << face_unlock::pose_slot_name(result.pose)
-           << "\",\"faces_detected\":" << result.faces_detected
+           << "\",\"pose_yaw\":" << result.pose_yaw
+           << ",\"pose_pitch\":" << result.pose_pitch
+           << ",\"faces_detected\":" << result.faces_detected
            << ",\"detector_ms\":" << result.detector_ms
            << ",\"embedding_ms\":" << result.embedding_ms
            << ",\"quality_reason\":\"" << result.quality.reason

@@ -32,7 +32,7 @@ EnrollmentController::EnrollmentController(
     storage_paths_(std::move(storage_paths)),
     session_(policy),
     camera_lease_ms_(camera_lease_ms) {
-  if (camera_lease_ms_ < 1000 || camera_lease_ms_ > 60000) {
+  if (camera_lease_ms_ < 1000 || camera_lease_ms_ > 300000) {
     throw std::runtime_error("invalid enrollment camera lease");
   }
 }
@@ -134,8 +134,11 @@ EnrollmentOperationResult EnrollmentController::capture() {
     return value;
   }
 
-  value.pose = classify_pose(detections.boxes.front());
-  if (value.pose == PoseSlot::Unknown) {
+  const PoseEstimate pose = estimate_pose(detections.boxes.front());
+  value.pose = pose.pose;
+  value.pose_yaw = pose.yaw;
+  value.pose_pitch = pose.pitch;
+  if (!pose.valid || value.pose == PoseSlot::Unknown) {
     value.reason = "pose_unknown";
     value.enrollment = session_.status();
     return value;

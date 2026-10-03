@@ -27,6 +27,8 @@ struct EnrollmentSnapshot {
   double minimumValidationSimilarity = 0.45;
   double detectorMs = 0.0;
   double embeddingMs = 0.0;
+  double poseYaw = 0.0;
+  double posePitch = 0.0;
   double meanLuma = 0.0;
   double sharpness = 0.0;
   double faceAreaRatio = 0.0;
