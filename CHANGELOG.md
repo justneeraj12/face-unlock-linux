@@ -25,8 +25,9 @@ This project follows a lightweight changelog format inspired by Keep a Changelog
   bounded 2.8-second authentication request.
 - New enrollment held-out validation uses the same conservative 0.50 cosine
   floor as default authentication.
-- Enrollment allows three minutes for guided poses, uses a laptop-camera-
-  tolerant pitch band, and exposes live normalized yaw/pitch diagnostics.
+- Enrollment uses a 10-second rolling GUI heartbeat instead of erasing progress
+  at a fixed deadline, uses a laptop-camera-tolerant pitch band, and exposes
+  live normalized yaw/pitch diagnostics.
 
 ## v0.2.0-beta.1 - 2026-10-02
 

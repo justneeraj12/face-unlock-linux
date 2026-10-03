@@ -1257,6 +1257,8 @@ std::string enrollment_response(
            << ",\"pose\":\"" << face_unlock::pose_slot_name(result.pose)
            << "\",\"pose_yaw\":" << result.pose_yaw
            << ",\"pose_pitch\":" << result.pose_pitch
+           << ",\"pose_pitch_baseline\":" << result.pose_pitch_baseline
+           << ",\"pose_pitch_delta\":" << result.pose_pitch_delta
            << ",\"faces_detected\":" << result.faces_detected
            << ",\"detector_ms\":" << result.detector_ms
            << ",\"embedding_ms\":" << result.embedding_ms

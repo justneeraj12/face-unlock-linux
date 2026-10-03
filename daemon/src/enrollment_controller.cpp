@@ -1,5 +1,6 @@
 #include "enrollment_controller.h"
 
+#include <cmath>
 #include <chrono>
 #include <stdexcept>
 #include <utility>
@@ -74,6 +75,8 @@ EnrollmentOperationResult EnrollmentController::start() {
   try {
     session_.start(embedder_->model_id());
     last_processed_frames_total_ = 0;
+    center_pitch_sum_ = 0.0;
+    center_pitch_samples_ = 0;
   } catch (const std::exception&) {
     return result(false, "enrollment_session_start_failed");
   }
@@ -96,6 +99,8 @@ EnrollmentOperationResult EnrollmentController::capture() {
   if (camera_ == nullptr || detector_ == nullptr || embedder_ == nullptr) {
     return result(false, "enrollment_runtime_unavailable");
   }
+
+  (void)camera_->renew(camera_lease_ms_);
 
   cv::Mat frame;
   unsigned long long frames_total = 0;
@@ -134,10 +139,27 @@ EnrollmentOperationResult EnrollmentController::capture() {
     return value;
   }
 
-  const PoseEstimate pose = estimate_pose(detections.boxes.front());
+  PoseEstimate pose = estimate_pose(detections.boxes.front());
+  const bool center_baseline_available = center_pitch_samples_ > 0;
+  const double center_pitch = center_baseline_available ?
+    center_pitch_sum_ / static_cast<double>(center_pitch_samples_) :
+    pose.pitch;
+  if (pose.valid && center_baseline_available &&
+      std::abs(pose.yaw) < 0.16) {
+    const double pitch_delta = pose.pitch - center_pitch;
+    if (pitch_delta <= -0.035) {
+      pose.pose = PoseSlot::Up;
+    } else if (pitch_delta >= 0.035) {
+      pose.pose = PoseSlot::Down;
+    } else {
+      pose.pose = PoseSlot::Center;
+    }
+  }
   value.pose = pose.pose;
   value.pose_yaw = pose.yaw;
   value.pose_pitch = pose.pitch;
+  value.pose_pitch_baseline = center_pitch;
+  value.pose_pitch_delta = pose.pitch - center_pitch;
   if (!pose.valid || value.pose == PoseSlot::Unknown) {
     value.reason = "pose_unknown";
     value.enrollment = session_.status();
@@ -168,6 +190,11 @@ EnrollmentOperationResult EnrollmentController::capture() {
   value.sample_accepted = added.accepted;
   value.reason = added.reason;
   value.enrollment = session_.status();
+  if (session_state == EnrollmentState::Collecting && added.accepted &&
+      value.pose == PoseSlot::Center) {
+    center_pitch_sum_ += pose.pitch;
+    ++center_pitch_samples_;
+  }
   if (value.enrollment.state == EnrollmentState::Ready) {
     (void)camera_->stop("enrollment_ready");
   }
@@ -199,6 +226,8 @@ EnrollmentOperationResult EnrollmentController::cancel() {
   if (camera_ != nullptr) {
     (void)camera_->stop("enrollment_cancelled");
   }
+  center_pitch_sum_ = 0.0;
+  center_pitch_samples_ = 0;
   EnrollmentOperationResult value = result(true, "cancelled");
   value.enrollment = cancelled;
   return value;

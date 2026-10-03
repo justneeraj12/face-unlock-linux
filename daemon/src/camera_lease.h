@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <memory>
@@ -79,6 +80,7 @@ public:
   CameraLeaseManager& operator=(const CameraLeaseManager&) = delete;
 
   CameraLeaseStartResult start(int active_duration_ms = 0);
+  bool renew(int active_duration_ms = 0);
   CameraLeaseStopResult stop(
     const std::string& reason,
     int wait_timeout_ms = 500
@@ -115,6 +117,7 @@ private:
   int open_latency_ms_ = -1;
   int first_frame_latency_ms_ = -1;
   int lease_active_duration_ms_ = 1000;
+  std::chrono::steady_clock::time_point lease_deadline_ {};
   std::string release_reason_ = "never_started";
 };
 

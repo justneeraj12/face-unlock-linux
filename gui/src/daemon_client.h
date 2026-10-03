@@ -29,6 +29,8 @@ struct EnrollmentSnapshot {
   double embeddingMs = 0.0;
   double poseYaw = 0.0;
   double posePitch = 0.0;
+  double posePitchBaseline = 0.0;
+  double posePitchDelta = 0.0;
   double meanLuma = 0.0;
   double sharpness = 0.0;
   double faceAreaRatio = 0.0;

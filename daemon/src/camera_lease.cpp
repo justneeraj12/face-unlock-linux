@@ -143,6 +143,7 @@ CameraLeaseStartResult CameraLeaseManager::start(int active_duration_ms) {
   ++generation_;
   requested_ = true;
   lease_active_duration_ms_ = requested_duration;
+  lease_deadline_ = SteadyClock::time_point{};
   state_ = CameraLeaseState::Opening;
   lease_frames_ = 0;
   open_latency_ms_ = -1;
@@ -156,6 +157,21 @@ CameraLeaseStartResult CameraLeaseManager::start(int active_duration_ms) {
   result.reason = "start_requested";
   condition_.notify_all();
   return result;
+}
+
+bool CameraLeaseManager::renew(int active_duration_ms) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const int requested_duration = active_duration_ms == 0 ?
+    policy_.active_duration_ms : active_duration_ms;
+  if (requested_duration < 100 || requested_duration > 300000 ||
+      !requested_ || state_ != CameraLeaseState::Active ||
+      lease_deadline_ == SteadyClock::time_point{}) {
+    return false;
+  }
+  lease_active_duration_ms_ = requested_duration;
+  lease_deadline_ = SteadyClock::now() +
+    std::chrono::milliseconds(requested_duration);
+  return true;
 }
 
 CameraLeaseStopResult CameraLeaseManager::stop(
@@ -273,7 +289,6 @@ void CameraLeaseManager::worker_main() {
     }
 
     const unsigned long long generation = generation_;
-    const int active_duration_ms = lease_active_duration_ms_;
     open_in_progress_ = true;
     const auto request_started = SteadyClock::now();
     lock.unlock();
@@ -319,7 +334,6 @@ void CameraLeaseManager::worker_main() {
     }
 
     const auto capture_started = opened_at;
-    SteadyClock::time_point recognition_started;
     bool recognition_started_set = false;
     lock.unlock();
 
@@ -336,8 +350,7 @@ void CameraLeaseManager::worker_main() {
         release_reason_ = "first_frame_timeout";
         state_ = CameraLeaseState::Stopping;
       } else if (!should_stop && recognition_started_set &&
-                 elapsed_ms(recognition_started, now) >=
-                   active_duration_ms) {
+                 now >= lease_deadline_) {
         requested_ = false;
         release_reason_ = "lease_deadline";
         state_ = CameraLeaseState::Stopping;
@@ -367,10 +380,8 @@ void CameraLeaseManager::worker_main() {
           !recognition_started_set &&
           elapsed_ms(capture_started, frame_time) >=
             policy_.first_frame_timeout_ms;
-        const bool recognition_expired =
-          recognition_started_set &&
-          elapsed_ms(recognition_started, frame_time) >=
-            active_duration_ms;
+        const bool recognition_expired = recognition_started_set &&
+          frame_time >= lease_deadline_;
 
         if (first_frame_expired || recognition_expired) {
           requested_ = false;
@@ -385,8 +396,9 @@ void CameraLeaseManager::worker_main() {
           if (first_frame_latency_ms_ < 0) {
             first_frame_latency_ms_ =
               elapsed_ms(request_started, frame_time);
-            recognition_started = frame_time;
             recognition_started_set = true;
+            lease_deadline_ = frame_time +
+              std::chrono::milliseconds(lease_active_duration_ms_);
           }
           condition_.notify_all();
         }

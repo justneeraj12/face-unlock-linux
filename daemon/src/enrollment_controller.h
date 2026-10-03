@@ -21,6 +21,8 @@ struct EnrollmentOperationResult {
   PoseSlot pose = PoseSlot::Unknown;
   double pose_yaw = 0.0;
   double pose_pitch = 0.0;
+  double pose_pitch_baseline = 0.0;
+  double pose_pitch_delta = 0.0;
   std::size_t faces_detected = 0;
   double detector_ms = 0.0;
   double embedding_ms = 0.0;
@@ -35,7 +37,7 @@ public:
     FaceEmbedder* embedder,
     ProfileStoragePaths storage_paths,
     EnrollmentPolicy policy = EnrollmentPolicy{},
-    int camera_lease_ms = 180000
+    int camera_lease_ms = 10000
   );
 
   EnrollmentOperationResult start();
@@ -56,7 +58,9 @@ private:
   ProfileStoragePaths storage_paths_;
   EnrollmentSession session_;
   unsigned long long last_processed_frames_total_ = 0;
-  int camera_lease_ms_ = 180000;
+  int camera_lease_ms_ = 10000;
+  double center_pitch_sum_ = 0.0;
+  std::size_t center_pitch_samples_ = 0;
 };
 
 }  // namespace face_unlock

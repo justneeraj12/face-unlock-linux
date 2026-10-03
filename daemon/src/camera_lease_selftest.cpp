@@ -110,6 +110,11 @@ int main() {
             snapshot.cols == 64 && snapshot.rows == 48,
             "active camera snapshot failed");
 
+    require(manager.renew(300), "active camera lease was not renewed");
+    std::this_thread::sleep_for(std::chrono::milliseconds(160));
+    require(manager.status().state == CameraLeaseState::Active,
+            "renewed camera lease expired at its original deadline");
+
     const auto invalid_duration = manager.start(300001);
     require(!invalid_duration.accepted &&
             invalid_duration.reason == "invalid_active_duration",
@@ -124,6 +129,7 @@ int main() {
             stopped_status.release_reason == "password_started",
             "cancelled camera lease retained state or frame data");
     require(stats->closes == 1, "camera close count after cancellation is wrong");
+    require(!manager.renew(300), "inactive camera lease was renewed");
 
     const auto second = manager.start(300);
     require(second.accepted && second.generation == 2,

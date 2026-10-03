@@ -49,7 +49,9 @@ Enrollment start fails closed unless all of these are available:
 - CPU SFace embedder
 - same-user socket peer
 
-The enrollment camera lease is bounded to three minutes. It closes immediately
+The enrollment camera uses a 10-second rolling lease renewed by active capture
+requests. Enrollment can therefore take as long as the user needs, while the
+camera still closes promptly if the GUI disappears. It also closes immediately
 when the pose profile becomes ready, on cancel, on commit, or on camera failure.
 
 ## Socket operations
@@ -71,6 +73,11 @@ A client should call `enrollment_capture` as new preview frames arrive. Rejected
 frames return a specific reason such as `face_missing`, `multiple_faces`,
 `low_light`, `blurred`, `face_too_small`, or `pose_unknown` without increasing
 progress.
+
+Up/down classification is calibrated relative to accepted center samples, so
+camera height and stable mouth-landmark offsets such as facial hair do not
+depend on one universal pitch value. The daemon also reports raw pitch,
+center-baseline, and delta diagnostics for hardware tuning.
 
 ## Storage and failure behavior
 
