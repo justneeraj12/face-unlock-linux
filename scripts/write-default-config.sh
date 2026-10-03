@@ -30,7 +30,12 @@ cat > "$config_path" <<'JSON_EOF'
   "camera_index": 0,
   "detector_backend": "noop",
   "detector_model_path": "",
-  "max_auth_attempts": 3
+  "recognizer_model_path": "",
+  "max_auth_attempts": 3,
+  "authentication_enabled": false,
+  "authentication_threshold": 0.50,
+  "authentication_timeout_ms": 2800,
+  "authentication_required_matches": 2
 }
 JSON_EOF
 

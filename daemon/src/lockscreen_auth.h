@@ -6,7 +6,7 @@ namespace face_unlock {
 
 struct LockScreenPolicy {
   int maximum_candidates = 3;
-  int deadline_ms = 1000;
+  int deadline_ms = 2800;
   int illumination_settle_ms = 200;
   int low_light_luma_threshold = 50;
 };

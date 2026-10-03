@@ -1,0 +1,195 @@
+#include "authentication_controller.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <stdexcept>
+#include <thread>
+#include <utility>
+
+#include "verification_pipeline.h"
+
+namespace face_unlock {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+double elapsed_ms(
+  const Clock::time_point& start,
+  const Clock::time_point& finish
+) {
+  return static_cast<double>(
+    std::chrono::duration_cast<std::chrono::microseconds>(finish - start).count()
+  ) / 1000.0;
+}
+
+void validate_policy(const AuthenticationPolicy& policy) {
+  if (!std::isfinite(policy.cosine_threshold) ||
+      policy.cosine_threshold < 0.363 ||
+      policy.cosine_threshold > 0.95 ||
+      policy.maximum_candidates < 1 ||
+      policy.maximum_candidates > 10 ||
+      policy.required_matches < 1 ||
+      policy.required_matches > policy.maximum_candidates ||
+      policy.total_timeout_ms < 500 ||
+      policy.total_timeout_ms > 5000 ||
+      policy.capture_window_ms < 100 ||
+      policy.capture_window_ms > policy.total_timeout_ms ||
+      policy.camera_release_timeout_ms < 0 ||
+      policy.camera_release_timeout_ms > 2000 ||
+      policy.poll_interval_ms < 1 ||
+      policy.poll_interval_ms > 100) {
+    throw std::runtime_error("invalid authentication policy");
+  }
+}
+
+}  // namespace
+
+AuthenticationController::AuthenticationController(
+  CameraLeaseManager* camera,
+  FaceDetector* detector,
+  FaceEmbedder* embedder,
+  FaceProfileLoader profile_loader,
+  AuthenticationPolicy policy,
+  FrameQualityPolicy quality_policy
+) :
+    camera_(camera),
+    detector_(detector),
+    embedder_(embedder),
+    profile_loader_(std::move(profile_loader)),
+    policy_(policy),
+    quality_policy_(quality_policy) {
+  validate_policy(policy_);
+  if (!profile_loader_) {
+    throw std::runtime_error("face profile loader is required");
+  }
+}
+
+AuthenticationResult AuthenticationController::authenticate() {
+  std::lock_guard<std::mutex> operation_lock(operation_mutex_);
+  AuthenticationResult result;
+  const auto started = Clock::now();
+
+  auto finish = [&](const std::string& reason, bool authenticated) {
+    result.reason = reason;
+    result.authenticated = authenticated;
+    result.total_ms = elapsed_ms(started, Clock::now());
+    return result;
+  };
+
+  if (camera_ == nullptr) {
+    return finish("camera_manager_unavailable", false);
+  }
+  if (detector_ == nullptr) {
+    return finish("detector_unavailable", false);
+  }
+  if (embedder_ == nullptr) {
+    return finish("recognizer_unavailable", false);
+  }
+
+  FaceProfile profile;
+  try {
+    profile = profile_loader_();
+    validate_face_profile(profile);
+  } catch (const std::exception&) {
+    return finish("profile_load_failed", false);
+  }
+  if (profile.model_id != embedder_->model_id()) {
+    return finish("profile_model_mismatch", false);
+  }
+
+  DiagnosticVerificationPipeline pipeline(
+    *detector_,
+    [this](const cv::Mat& frame, const DetectionBox& detection) {
+      return embedder_->align_and_embed(frame, detection);
+    },
+    profile,
+    quality_policy_
+  );
+
+  const CameraLeaseStartResult lease = camera_->start(
+    policy_.capture_window_ms
+  );
+  if (!lease.accepted) {
+    return finish(lease.reason.empty() ? "camera_start_failed" : lease.reason, false);
+  }
+  if (lease.already_active) {
+    return finish("camera_busy", false);
+  }
+
+  bool lease_owned = true;
+  auto close_camera = [&](const std::string& reason) {
+    if (!lease_owned) return result.camera_released;
+    const CameraLeaseStopResult stopped = camera_->stop(
+      reason,
+      policy_.camera_release_timeout_ms
+    );
+    result.camera_released = stopped.released;
+    lease_owned = false;
+    return result.camera_released;
+  };
+
+  unsigned long long last_frame_number = 0;
+  std::string last_rejection = "no_qualified_frame";
+
+  while (elapsed_ms(started, Clock::now()) < policy_.total_timeout_ms) {
+    const CameraLeaseStatus camera_status = camera_->status();
+    if (camera_status.generation != lease.generation) {
+      close_camera("authentication_generation_changed");
+      return finish("camera_generation_changed", false);
+    }
+    if (camera_status.state == CameraLeaseState::Failed) {
+      close_camera("authentication_camera_failed");
+      return finish(camera_status.release_reason, false);
+    }
+
+    cv::Mat frame;
+    unsigned long long frame_number = 0;
+    if (!camera_->snapshot(frame, frame_number) ||
+        frame_number == last_frame_number) {
+      std::this_thread::sleep_for(
+        std::chrono::milliseconds(policy_.poll_interval_ms)
+      );
+      continue;
+    }
+    last_frame_number = frame_number;
+
+    const DiagnosticVerificationResult candidate = pipeline.evaluate(frame);
+    if (!candidate.score_available) {
+      last_rejection = candidate.reason;
+      continue;
+    }
+
+    ++result.qualified_candidates;
+    result.best_similarity = std::max(
+      result.best_similarity,
+      candidate.match.similarity
+    );
+    if (candidate.match.similarity >= policy_.cosine_threshold) {
+      ++result.matched_candidates;
+    }
+
+    if (result.matched_candidates >= policy_.required_matches) {
+      if (!close_camera("authentication_succeeded")) {
+        return finish("camera_release_timeout", false);
+      }
+      return finish("matched", true);
+    }
+    if (result.qualified_candidates >= policy_.maximum_candidates) {
+      close_camera("authentication_candidate_limit");
+      return finish("candidate_limit_reached", false);
+    }
+  }
+
+  close_camera("authentication_timeout");
+  if (!result.camera_released) {
+    return finish("camera_release_timeout", false);
+  }
+  return finish(last_rejection, false);
+}
+
+const AuthenticationPolicy& AuthenticationController::policy() const {
+  return policy_;
+}
+
+}  // namespace face_unlock

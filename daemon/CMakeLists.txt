@@ -358,6 +358,35 @@ if(OPENCV_IMGPROC_LIBRARY AND OPENCV_OBJDETECT_LIBRARY AND OPENCV_DNN_LIBRARY)
       face_unlock_verification_pipeline
     )
 
+    add_library(face_unlock_authentication_controller STATIC
+      src/authentication_controller.cpp
+    )
+    target_compile_options(face_unlock_authentication_controller PRIVATE
+      -Wall
+      -Wextra
+      -Wpedantic
+    )
+    target_include_directories(face_unlock_authentication_controller PUBLIC
+      ${CMAKE_CURRENT_SOURCE_DIR}/src
+    )
+    target_link_libraries(face_unlock_authentication_controller PUBLIC
+      face_unlock_camera_lease
+      face_unlock_profile_storage
+      face_unlock_verification_pipeline
+    )
+
+    add_executable(face-unlock-authentication-controller-selftest
+      src/authentication_controller_selftest.cpp
+    )
+    target_compile_options(face-unlock-authentication-controller-selftest PRIVATE
+      -Wall
+      -Wextra
+      -Wpedantic
+    )
+    target_link_libraries(face-unlock-authentication-controller-selftest PRIVATE
+      face_unlock_authentication_controller
+    )
+
     add_executable(face-unlock-native-verification-benchmark
       src/native_verification_benchmark.cpp
     )
@@ -407,6 +436,15 @@ if(TARGET face_unlock_enrollment_controller)
   )
   target_link_libraries(face-unlockd PRIVATE
     face_unlock_enrollment_controller
+  )
+endif()
+
+if(TARGET face_unlock_authentication_controller)
+  target_compile_definitions(face-unlockd PRIVATE
+    FACE_UNLOCK_HAVE_NATIVE_AUTHENTICATION=1
+  )
+  target_link_libraries(face-unlockd PRIVATE
+    face_unlock_authentication_controller
   )
 endif()
 
@@ -620,6 +658,13 @@ if(BUILD_TESTING)
     add_test(
       NAME verification_pipeline
       COMMAND $<TARGET_FILE:face-unlock-verification-pipeline-selftest>
+    )
+  endif()
+
+  if(TARGET face-unlock-authentication-controller-selftest)
+    add_test(
+      NAME authentication_controller
+      COMMAND $<TARGET_FILE:face-unlock-authentication-controller-selftest>
     )
   endif()
 

@@ -26,7 +26,7 @@ struct EnrollmentPolicy {
   std::size_t validation_samples_per_pose = 1;
   double duplicate_similarity = 0.9999;
   double minimum_quality = 0.5;
-  double minimum_validation_similarity = 0.45;
+  double minimum_validation_similarity = 0.50;
 };
 
 struct EnrollmentStatus {
@@ -38,7 +38,7 @@ struct EnrollmentStatus {
   std::size_t validation_samples = 0;
   double last_validation_similarity = -1.0;
   double lowest_validation_similarity = -1.0;
-  double minimum_validation_similarity = 0.45;
+  double minimum_validation_similarity = 0.50;
   std::string last_reason = "not_started";
 };
 

@@ -1,11 +1,14 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <sstream>
@@ -33,6 +36,11 @@
 #include "recognizer.h"
 #endif
 
+#ifdef FACE_UNLOCK_HAVE_NATIVE_AUTHENTICATION
+#include "authentication_controller.h"
+#include "profile_storage.h"
+#endif
+
 #include <sodium.h>
 
 #ifdef FACE_UNLOCK_WITH_TORCH
@@ -57,6 +65,12 @@ using FaceEmbedderHandle = face_unlock::FaceEmbedder;
 #else
 struct EnrollmentControllerHandle {};
 struct FaceEmbedderHandle {};
+#endif
+
+#ifdef FACE_UNLOCK_HAVE_NATIVE_AUTHENTICATION
+using AuthenticationControllerHandle = face_unlock::AuthenticationController;
+#else
+struct AuthenticationControllerHandle {};
 #endif
 
 void handle_signal(int signal_number) {
@@ -88,6 +102,10 @@ struct AppConfig {
   std::string detector_backend = "noop";
   std::string detector_model_path;
   std::string recognizer_model_path;
+  bool authentication_enabled = false;
+  double authentication_threshold = 0.50;
+  int authentication_timeout_ms = 2800;
+  int authentication_required_matches = 2;
 };
 
 struct AuthState {
@@ -97,6 +115,17 @@ struct AuthState {
   std::mutex mutex;
   int max_attempts = 3;
   int failed_attempts = 0;
+  static constexpr int cooldown_ms = 30000;
+  std::chrono::steady_clock::time_point lockout_until {};
+
+  void refresh_locked() {
+    if (failed_attempts >= max_attempts &&
+        lockout_until != std::chrono::steady_clock::time_point{} &&
+        std::chrono::steady_clock::now() >= lockout_until) {
+      failed_attempts = 0;
+      lockout_until = std::chrono::steady_clock::time_point{};
+    }
+  }
 
   int remaining_locked() const {
     const int remaining = max_attempts - failed_attempts;
@@ -106,13 +135,19 @@ struct AuthState {
   void reset() {
     std::lock_guard<std::mutex> lock(mutex);
     failed_attempts = 0;
+    lockout_until = std::chrono::steady_clock::time_point{};
   }
 
   int record_failure_and_remaining() {
     std::lock_guard<std::mutex> lock(mutex);
+    refresh_locked();
 
     if (failed_attempts < max_attempts) {
       ++failed_attempts;
+      if (failed_attempts >= max_attempts) {
+        lockout_until = std::chrono::steady_clock::now() +
+          std::chrono::milliseconds(cooldown_ms);
+      }
     }
 
     return remaining_locked();
@@ -120,17 +155,33 @@ struct AuthState {
 
   bool too_many_attempts() {
     std::lock_guard<std::mutex> lock(mutex);
+    refresh_locked();
     return failed_attempts >= max_attempts;
   }
 
   int failed_count() {
     std::lock_guard<std::mutex> lock(mutex);
+    refresh_locked();
     return failed_attempts;
   }
 
   int remaining() {
     std::lock_guard<std::mutex> lock(mutex);
+    refresh_locked();
     return remaining_locked();
+  }
+
+  int retry_after_ms() {
+    std::lock_guard<std::mutex> lock(mutex);
+    refresh_locked();
+    if (failed_attempts < max_attempts ||
+        lockout_until == std::chrono::steady_clock::time_point{}) {
+      return 0;
+    }
+    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+      lockout_until - std::chrono::steady_clock::now()
+    ).count();
+    return remaining > 0 ? static_cast<int>(remaining) : 0;
   }
 };
 
@@ -483,6 +534,42 @@ std::optional<std::string> extract_string_config_value(
   return content.substr(value_pos, end_pos - value_pos);
 }
 
+std::optional<double> extract_double_config_value(
+  const std::string& content,
+  const std::string& key
+) {
+  const std::string quoted_key = "\"" + key + "\"";
+  const std::size_t key_pos = content.find(quoted_key);
+  if (key_pos == std::string::npos) return std::nullopt;
+  const std::size_t colon_pos = content.find(':', key_pos);
+  if (colon_pos == std::string::npos) return std::nullopt;
+  const char* start = content.c_str() + colon_pos + 1;
+  char* end = nullptr;
+  const double value = std::strtod(start, &end);
+  if (end == start || !std::isfinite(value)) return std::nullopt;
+  return value;
+}
+
+std::optional<bool> extract_bool_config_value(
+  const std::string& content,
+  const std::string& key
+) {
+  const std::string quoted_key = "\"" + key + "\"";
+  const std::size_t key_pos = content.find(quoted_key);
+  if (key_pos == std::string::npos) return std::nullopt;
+  const std::size_t colon_pos = content.find(':', key_pos);
+  if (colon_pos == std::string::npos) return std::nullopt;
+  std::size_t value_pos = colon_pos + 1;
+  while (value_pos < content.size() &&
+         (content[value_pos] == ' ' || content[value_pos] == '\n' ||
+          content[value_pos] == '\r' || content[value_pos] == '\t')) {
+    ++value_pos;
+  }
+  if (content.compare(value_pos, 4, "true") == 0) return true;
+  if (content.compare(value_pos, 5, "false") == 0) return false;
+  return std::nullopt;
+}
+
 AppConfig load_app_config() {
   AppConfig config;
   config.path = get_default_config_path();
@@ -534,6 +621,37 @@ AppConfig load_app_config() {
 
   if (recognizer_model_path.has_value()) {
     config.recognizer_model_path = recognizer_model_path.value();
+  }
+
+  const std::optional<bool> authentication_enabled =
+    extract_bool_config_value(content, "authentication_enabled");
+  if (authentication_enabled.has_value()) {
+    config.authentication_enabled = authentication_enabled.value();
+  }
+
+  const std::optional<double> authentication_threshold =
+    extract_double_config_value(content, "authentication_threshold");
+  if (authentication_threshold.has_value() &&
+      authentication_threshold.value() >= 0.363 &&
+      authentication_threshold.value() <= 0.95) {
+    config.authentication_threshold = authentication_threshold.value();
+  }
+
+  const std::optional<int> authentication_timeout_ms =
+    extract_int_config_value(content, "authentication_timeout_ms");
+  if (authentication_timeout_ms.has_value() &&
+      authentication_timeout_ms.value() >= 500 &&
+      authentication_timeout_ms.value() <= 5000) {
+    config.authentication_timeout_ms = authentication_timeout_ms.value();
+  }
+
+  const std::optional<int> authentication_required_matches =
+    extract_int_config_value(content, "authentication_required_matches");
+  if (authentication_required_matches.has_value() &&
+      authentication_required_matches.value() >= 1 &&
+      authentication_required_matches.value() <= 3) {
+    config.authentication_required_matches =
+      authentication_required_matches.value();
   }
 
   return config;
@@ -1156,7 +1274,9 @@ std::string build_response_for_request(
   face_unlock::CameraLeaseManager* frame_store,
   AuthState* auth_state,
   face_unlock::FaceDetector* detector,
-  EnrollmentControllerHandle* enrollment_controller
+  EnrollmentControllerHandle* enrollment_controller,
+  AuthenticationControllerHandle* authentication_controller,
+  bool authentication_enabled
 ) {
   const std::string op = extract_operation(request);
   const CameraStatus camera_status = get_camera_status(frame_store);
@@ -1213,7 +1333,11 @@ std::string build_response_for_request(
       + ",\"low_quality_counts_as_candidate\":false"
       + ",\"illumination_owner\":\"lock_screen\""
       + ",\"password_fallback\":true"
-      + ",\"implementation_status\":\"policy_ready_integration_pending\""
+      + ",\"failed_attempt_cooldown_ms\":"
+      + std::to_string(AuthState::cooldown_ms)
+      + ",\"authentication_enabled\":"
+      + std::string(authentication_enabled ? "true" : "false")
+      + ",\"implementation_status\":\"pam_ready_native_autostart_pending\""
       + "}\n";
   }
 
@@ -1250,6 +1374,9 @@ std::string build_response_for_request(
         "password_started" : "lockscreen_cancelled";
     const face_unlock::CameraLeaseStopResult result =
       frame_store->stop(release_reason);
+    if (op == "lockscreen_password_started" && auth_state != nullptr) {
+      auth_state->reset();
+    }
     const std::string fresh_camera_fields =
       camera_status_json_fields(get_camera_status(frame_store));
     return "{\"status\":\"" +
@@ -1284,12 +1411,12 @@ std::string build_response_for_request(
         + template_fields + enrollment_fields + key_fields
         + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
         + ",\"auth_attempts_remaining\":0"
+        + ",\"retry_after_ms\":" + std::to_string(auth_state->retry_after_ms())
         + "}\n";
     }
 
-    const int attempts_remaining = auth_state->record_failure_and_remaining();
-
     if (dev_auth_enabled() && camera_status.state != "ready") {
+      const int attempts_remaining = auth_state->record_failure_and_remaining();
       return "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"camera_not_ready\""
         + camera_fields
         + template_fields + enrollment_fields + key_fields
@@ -1298,12 +1425,30 @@ std::string build_response_for_request(
         + "}\n";
     }
 
+    if (!authentication_enabled) {
+      return "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"authentication_disabled\""
+        + camera_fields
+        + template_fields + enrollment_fields + key_fields
+        + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
+        + ",\"auth_attempts_remaining\":" + std::to_string(auth_state->remaining())
+        + "}\n";
+    }
+
+    if (authentication_controller == nullptr) {
+      return "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"authentication_controller_unavailable\""
+        + camera_fields
+        + template_fields + enrollment_fields + key_fields
+        + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
+        + ",\"auth_attempts_remaining\":" + std::to_string(auth_state->remaining())
+        + "}\n";
+    }
+
     if (!template_file_exists()) {
       return "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"template_missing\""
         + camera_fields
         + template_fields + enrollment_fields + key_fields
         + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
-        + ",\"auth_attempts_remaining\":" + std::to_string(attempts_remaining)
+        + ",\"auth_attempts_remaining\":" + std::to_string(auth_state->remaining())
         + "}\n";
     }
 
@@ -1314,7 +1459,7 @@ std::string build_response_for_request(
         + camera_fields
         + template_fields + enrollment_fields + key_fields
         + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
-        + ",\"auth_attempts_remaining\":" + std::to_string(attempts_remaining)
+        + ",\"auth_attempts_remaining\":" + std::to_string(auth_state->remaining())
         + "}\n";
     }
 
@@ -1323,7 +1468,7 @@ std::string build_response_for_request(
         + camera_fields
         + template_fields + enrollment_fields + key_fields
         + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
-        + ",\"auth_attempts_remaining\":" + std::to_string(attempts_remaining)
+        + ",\"auth_attempts_remaining\":" + std::to_string(auth_state->remaining())
         + "}\n";
     }
 
@@ -1335,17 +1480,40 @@ std::string build_response_for_request(
         + template_fields + enrollment_fields + key_fields
         + template_decrypt_json_fields()
         + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
-        + ",\"auth_attempts_remaining\":" + std::to_string(attempts_remaining)
+        + ",\"auth_attempts_remaining\":" + std::to_string(auth_state->remaining())
         + "}\n";
     }
 
-    return "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"matcher_not_implemented\""
-      + camera_fields
-      + template_fields + enrollment_fields + key_fields
-      + template_decrypt_json_fields()
-      + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
-      + ",\"auth_attempts_remaining\":" + std::to_string(attempts_remaining)
-      + "}\n";
+    const face_unlock::AuthenticationResult result =
+      authentication_controller->authenticate();
+    const bool attempt_consumed =
+      !result.authenticated && result.qualified_candidates > 0;
+    if (result.authenticated) {
+      auth_state->reset();
+    } else if (attempt_consumed) {
+      (void)auth_state->record_failure_and_remaining();
+    }
+
+    std::ostringstream response;
+    response << "{\"status\":\""
+             << (result.authenticated ? "ok" : "fail")
+             << "\",\"op\":\"auth\",\"reason\":\"" << result.reason
+             << "\""
+             << camera_status_json_fields(get_camera_status(frame_store))
+             << template_fields << enrollment_fields << key_fields
+             << template_decrypt_json_fields()
+             << ",\"camera_released\":"
+             << (result.camera_released ? "true" : "false")
+             << ",\"qualified_candidates\":" << result.qualified_candidates
+             << ",\"matched_candidates\":" << result.matched_candidates
+             << ",\"best_similarity\":" << result.best_similarity
+             << ",\"authentication_ms\":" << result.total_ms
+             << ",\"attempt_consumed\":"
+             << (attempt_consumed ? "true" : "false")
+             << ",\"auth_attempts_failed\":" << auth_state->failed_count()
+             << ",\"auth_attempts_remaining\":" << auth_state->remaining()
+             << "}\n";
+    return response.str();
   }
 
   return "{\"status\":\"fail\",\"op\":\"unknown\",\"reason\":\"unknown_operation\""
@@ -1357,7 +1525,9 @@ void handle_client(
   face_unlock::CameraLeaseManager* frame_store,
   AuthState* auth_state,
   face_unlock::FaceDetector* detector,
-  EnrollmentControllerHandle* enrollment_controller
+  EnrollmentControllerHandle* enrollment_controller,
+  AuthenticationControllerHandle* authentication_controller,
+  bool authentication_enabled
 ) {
   ucred credentials {};
 
@@ -1413,7 +1583,9 @@ void handle_client(
       frame_store,
       auth_state,
       detector,
-      enrollment_controller
+      enrollment_controller,
+      authentication_controller,
+      authentication_enabled
     )
   );
 
@@ -1424,7 +1596,9 @@ bool run_socket_server(
   face_unlock::CameraLeaseManager* frame_store,
   AuthState* auth_state,
   face_unlock::FaceDetector* detector,
-  EnrollmentControllerHandle* enrollment_controller
+  EnrollmentControllerHandle* enrollment_controller,
+  AuthenticationControllerHandle* authentication_controller,
+  bool authentication_enabled
 ) {
   const std::string socket_path = get_socket_path();
 
@@ -1482,7 +1656,9 @@ bool run_socket_server(
       frame_store,
       auth_state,
       detector,
-      enrollment_controller
+      enrollment_controller,
+      authentication_controller,
+      authentication_enabled
     );
   }
 
@@ -1540,23 +1716,27 @@ bool run_model_test(const std::string& model_path) {
 
 bool run_daemon_mode(
   int camera_index,
-  int max_auth_attempts,
+  const AppConfig& config,
   face_unlock::FaceDetector* detector,
   FaceEmbedderHandle* embedder
 ) {
   std::cout << "daemon_status: starting" << '\n';
 
   face_unlock::CameraLeaseManager frame_store(camera_index);
-  AuthState auth_state(max_auth_attempts);
+  AuthState auth_state(config.max_auth_attempts);
   std::cout << "camera_mode: on_demand" << '\n';
 
   EnrollmentControllerHandle* enrollment_controller = nullptr;
-#ifdef FACE_UNLOCK_HAVE_NATIVE_ENROLLMENT
+#if defined(FACE_UNLOCK_HAVE_NATIVE_ENROLLMENT) || \
+    defined(FACE_UNLOCK_HAVE_NATIVE_AUTHENTICATION)
   const face_unlock::ProfileStoragePaths storage_paths{
     get_default_template_path(),
     get_default_key_path(),
     get_default_enrollment_manifest_path(),
   };
+#endif
+
+#ifdef FACE_UNLOCK_HAVE_NATIVE_ENROLLMENT
   face_unlock::EnrollmentController native_enrollment(
     &frame_store,
     detector,
@@ -1568,11 +1748,39 @@ bool run_daemon_mode(
   (void)embedder;
 #endif
 
+  AuthenticationControllerHandle* authentication_controller = nullptr;
+#ifdef FACE_UNLOCK_HAVE_NATIVE_AUTHENTICATION
+  std::unique_ptr<face_unlock::AuthenticationController> native_authentication;
+  if (config.authentication_enabled) {
+    face_unlock::AuthenticationPolicy policy;
+    policy.cosine_threshold = config.authentication_threshold;
+    policy.required_matches = config.authentication_required_matches;
+    policy.total_timeout_ms = config.authentication_timeout_ms;
+    policy.capture_window_ms = std::max(
+      500,
+      config.authentication_timeout_ms - policy.camera_release_timeout_ms
+    );
+    native_authentication =
+      std::make_unique<face_unlock::AuthenticationController>(
+        &frame_store,
+        detector,
+        embedder,
+        [storage_paths]() {
+          return face_unlock::load_encrypted_face_profile(storage_paths);
+        },
+        policy
+      );
+    authentication_controller = native_authentication.get();
+  }
+#endif
+
   const bool server_ok = run_socket_server(
     &frame_store,
     &auth_state,
     detector,
-    enrollment_controller
+    enrollment_controller,
+    authentication_controller,
+    config.authentication_enabled
   );
   (void)frame_store.stop("daemon_shutdown");
 
@@ -1667,6 +1875,14 @@ int main(int argc, char** argv) {
 #endif
             << '\n';
   std::cout << "max_auth_attempts: " << config.max_auth_attempts << '\n';
+  std::cout << "authentication_enabled: "
+            << (config.authentication_enabled ? "true" : "false") << '\n';
+  std::cout << "authentication_threshold: "
+            << config.authentication_threshold << '\n';
+  std::cout << "authentication_timeout_ms: "
+            << config.authentication_timeout_ms << '\n';
+  std::cout << "authentication_required_matches: "
+            << config.authentication_required_matches << '\n';
   std::cout << "dev_auth_enabled: " << (dev_auth_enabled() ? "true" : "false") << '\n';
   std::cout << "root_auth_peer_enabled: " << (root_auth_peer_enabled() ? "true" : "false") << '\n';
 
@@ -1686,7 +1902,9 @@ int main(int argc, char** argv) {
       nullptr,
       &auth_state,
       detector.get(),
-      nullptr
+      nullptr,
+      nullptr,
+      false
     );
 
     if (!ok) {
@@ -1703,7 +1921,7 @@ int main(int argc, char** argv) {
 
     const bool ok = run_daemon_mode(
       camera_index,
-      config.max_auth_attempts,
+      config,
       detector.get(),
       embedder.get()
     );

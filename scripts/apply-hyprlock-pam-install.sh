@@ -4,7 +4,7 @@ set -euo pipefail
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 hyprlock_pam="${HYPRLOCK_PAM_PATH:-/etc/pam.d/hyprlock}"
 module_path="$($script_dir/pam-module-path.sh)"
-module_line="auth sufficient pam_face_unlock.so timeout_ms=1000"
+module_line="auth sufficient pam_face_unlock.so timeout_ms=4000"
 timestamp="$(date +%Y%m%d-%H%M%S)"
 backup_path="${hyprlock_pam}.face-unlock-backup.${timestamp}"
 apply=false

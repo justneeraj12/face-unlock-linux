@@ -71,7 +71,7 @@ QString statusText() {
   text += QStringLiteral("- Encrypted profile commit requires explicit action\n");
   text += QStringLiteral("- Camera frames remain inside the daemon\n");
   text += QStringLiteral("- Live preview is not connected yet\n");
-  text += QStringLiteral("- Authentication acceptance remains disabled\n");
+  text += QStringLiteral("- Authentication is controlled by the fail-closed daemon config\n");
   text += QStringLiteral("- No PAM changes are made by this GUI\n\n");
   text += QStringLiteral("User data status:\n\n");
   text += fileStatusLine(QStringLiteral("Encrypted template"), templatePath());
@@ -753,7 +753,7 @@ int main(int argc, char* argv[]) {
       QStringLiteral("Save encrypted face profile"),
       QStringLiteral(
         "Save the completed biometric profile using the current local "
-        "development key?\n\nAuthentication acceptance remains disabled."
+        "development key?\n\nThe setup flow validates authentication before PAM opt-in."
       ),
       QMessageBox::Save | QMessageBox::Cancel,
       QMessageBox::Cancel

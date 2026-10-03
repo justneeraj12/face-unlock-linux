@@ -115,7 +115,7 @@ int main() {
     );
 
     LockScreenAuthSession timeout;
-    result = timeout.observe(qualified(1000, true));
+    result = timeout.observe(qualified(2800, true));
     require(
       result.action == LockScreenAction::PasswordFallback &&
       result.reason == "deadline_reached",
@@ -169,7 +169,7 @@ int main() {
     require(reversed_time_rejected, "reversed elapsed time was accepted");
 
     std::cout << "maximum_candidates: 3\n";
-    std::cout << "deadline_ms: 1000\n";
+    std::cout << "deadline_ms: 2800\n";
     std::cout << "illumination_settle_ms: 200\n";
     std::cout << "low_quality_counts_as_attempt: false\n";
     std::cout << "password_fallback_status: ok\n";

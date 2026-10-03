@@ -1,0 +1,238 @@
+#include "authentication_controller.h"
+
+#include <atomic>
+#include <chrono>
+#include <exception>
+#include <iostream>
+#include <memory>
+#include <stdexcept>
+#include <thread>
+#include <utility>
+
+namespace {
+
+struct CameraStats {
+  std::atomic<int> opens{0};
+  std::atomic<int> closes{0};
+};
+
+cv::Mat checker_frame() {
+  cv::Mat frame(300, 320, CV_8UC3);
+  for (int y = 0; y < frame.rows; ++y) {
+    for (int x = 0; x < frame.cols; ++x) {
+      const unsigned char value =
+        ((x / 8 + y / 8) % 2 == 0) ? 60 : 180;
+      frame.at<cv::Vec3b>(y, x) = cv::Vec3b(value, value, value);
+    }
+  }
+  return frame;
+}
+
+class TestCameraSource final : public face_unlock::CameraSource {
+public:
+  explicit TestCameraSource(std::shared_ptr<CameraStats> stats)
+      : stats_(std::move(stats)), frame_(checker_frame()) {}
+
+  bool open(int camera_index) override {
+    ++stats_->opens;
+    return camera_index == 0;
+  }
+
+  bool read(cv::Mat& frame) override {
+    frame_.copyTo(frame);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    return true;
+  }
+
+  void close() override {
+    ++stats_->closes;
+  }
+
+private:
+  std::shared_ptr<CameraStats> stats_;
+  cv::Mat frame_;
+};
+
+class TestDetector final : public face_unlock::FaceDetector {
+public:
+  std::string backend_name() const override { return "test"; }
+
+  face_unlock::DetectorResult detect(const cv::Mat&) override {
+    face_unlock::DetectionBox box;
+    box.x = 80;
+    box.y = 60;
+    box.w = 160;
+    box.h = 180;
+    box.score = 0.99;
+    box.landmarks = {
+      {120.0F, 120.0F}, {200.0F, 120.0F}, {160.0F, 155.0F},
+      {130.0F, 195.0F}, {190.0F, 195.0F},
+    };
+    return face_unlock::DetectorResult{"test", {box}};
+  }
+};
+
+class TestEmbedder final : public face_unlock::FaceEmbedder {
+public:
+  explicit TestEmbedder(std::vector<float> values)
+      : values_(std::move(values)) {}
+
+  std::string model_id() const override { return "test-model"; }
+
+  face_unlock::FaceEmbedding align_and_embed(
+    const cv::Mat&,
+    const face_unlock::DetectionBox&
+  ) override {
+    return face_unlock::FaceEmbedding{"test-model", values_};
+  }
+
+private:
+  std::vector<float> values_;
+};
+
+face_unlock::FaceProfile test_profile() {
+  face_unlock::FaceProfile profile;
+  profile.model_id = "test-model";
+  profile.embedding_dim = 2;
+  for (int index = 0; index < 5; ++index) {
+    face_unlock::PoseTemplate pose;
+    pose.pose = static_cast<face_unlock::PoseSlot>(index);
+    pose.sample_count = 3;
+    pose.centroid = {1.0F, 0.0F};
+    profile.poses.push_back(pose);
+  }
+  return profile;
+}
+
+face_unlock::CameraSourceFactory camera_factory(
+  const std::shared_ptr<CameraStats>& stats
+) {
+  return [stats]() {
+    return std::make_unique<TestCameraSource>(stats);
+  };
+}
+
+face_unlock::CameraLeasePolicy camera_policy() {
+  face_unlock::CameraLeasePolicy policy;
+  policy.open_timeout_ms = 200;
+  policy.first_frame_timeout_ms = 200;
+  policy.active_duration_ms = 300;
+  return policy;
+}
+
+face_unlock::AuthenticationPolicy auth_policy() {
+  face_unlock::AuthenticationPolicy policy;
+  policy.cosine_threshold = 0.50;
+  policy.maximum_candidates = 3;
+  policy.required_matches = 2;
+  policy.total_timeout_ms = 500;
+  policy.capture_window_ms = 300;
+  policy.camera_release_timeout_ms = 300;
+  policy.poll_interval_ms = 1;
+  return policy;
+}
+
+void require(bool condition, const char* message) {
+  if (!condition) throw std::runtime_error(message);
+}
+
+}  // namespace
+
+int main() {
+  try {
+    TestDetector detector;
+
+    auto success_stats = std::make_shared<CameraStats>();
+    face_unlock::CameraLeaseManager success_camera(
+      0,
+      camera_policy(),
+      camera_factory(success_stats)
+    );
+    TestEmbedder matching_embedder({1.0F, 0.0F});
+    face_unlock::AuthenticationController success_controller(
+      &success_camera,
+      &detector,
+      &matching_embedder,
+      []() { return test_profile(); },
+      auth_policy()
+    );
+    const auto success = success_controller.authenticate();
+    require(success.authenticated && success.reason == "matched",
+            "matching profile did not authenticate");
+    require(success.qualified_candidates == 2 &&
+            success.matched_candidates == 2,
+            "multi-frame agreement was not enforced");
+    require(success.camera_released && success_stats->closes == 1,
+            "camera was not closed before authentication success");
+
+    auto failure_stats = std::make_shared<CameraStats>();
+    face_unlock::CameraLeaseManager failure_camera(
+      0,
+      camera_policy(),
+      camera_factory(failure_stats)
+    );
+    TestEmbedder different_embedder({0.0F, 1.0F});
+    face_unlock::AuthenticationController failure_controller(
+      &failure_camera,
+      &detector,
+      &different_embedder,
+      []() { return test_profile(); },
+      auth_policy()
+    );
+    const auto failure = failure_controller.authenticate();
+    require(!failure.authenticated &&
+            failure.reason == "candidate_limit_reached" &&
+            failure.qualified_candidates == 3,
+            "non-matching profile did not fail at the candidate limit");
+    require(failure.camera_released && failure_stats->closes == 1,
+            "camera was not closed after authentication failure");
+
+    auto load_stats = std::make_shared<CameraStats>();
+    face_unlock::CameraLeaseManager load_camera(
+      0,
+      camera_policy(),
+      camera_factory(load_stats)
+    );
+    face_unlock::AuthenticationController load_failure_controller(
+      &load_camera,
+      &detector,
+      &matching_embedder,
+      []() -> face_unlock::FaceProfile {
+        throw std::runtime_error("injected profile failure");
+      },
+      auth_policy()
+    );
+    const auto load_failure = load_failure_controller.authenticate();
+    require(!load_failure.authenticated &&
+            load_failure.reason == "profile_load_failed" &&
+            load_stats->opens == 0,
+            "profile failure opened the camera or did not fail closed");
+
+    bool invalid_policy_rejected = false;
+    try {
+      auto invalid = auth_policy();
+      invalid.cosine_threshold = 0.2;
+      face_unlock::AuthenticationController invalid_controller(
+        &load_camera,
+        &detector,
+        &matching_embedder,
+        []() { return test_profile(); },
+        invalid
+      );
+      (void)invalid_controller;
+    } catch (const std::runtime_error&) {
+      invalid_policy_rejected = true;
+    }
+    require(invalid_policy_rejected, "unsafe authentication threshold accepted");
+
+    std::cout << "authentication_multi_frame_status: ok\n";
+    std::cout << "authentication_camera_release_status: ok\n";
+    std::cout << "authentication_profile_failure_status: ok\n";
+    std::cout << "authentication_threshold_guard_status: ok\n";
+    std::cout << "status: ok\n";
+    return 0;
+  } catch (const std::exception& error) {
+    std::cerr << "status: failed\nerror: " << error.what() << '\n';
+    return 1;
+  }
+}

@@ -17,7 +17,7 @@ HYPRLOCK_PAM_PATH="$fixture" "$script_dir/plan-hyprlock-pam-install.sh" \
 HYPRLOCK_PAM_PATH="$fixture" "$script_dir/apply-hyprlock-pam-install.sh" \
   > "$fixture_dir/apply.out"
 
-grep -Fq 'auth sufficient pam_face_unlock.so timeout_ms=1000' \
+grep -Fq 'auth sufficient pam_face_unlock.so timeout_ms=4000' \
   "$fixture_dir/plan.out"
 grep -Fq 'This script made no changes.' "$fixture_dir/plan.out"
 grep -Fq 'DRY RUN ONLY. No changes made.' "$fixture_dir/apply.out"

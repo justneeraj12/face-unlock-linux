@@ -23,7 +23,7 @@ struct ProfileStorageMetadata {
   bool heldout_validation_passed = false;
   std::size_t heldout_samples = 0;
   double lowest_heldout_similarity = -1.0;
-  double required_heldout_similarity = 0.45;
+  double required_heldout_similarity = 0.50;
 };
 
 ProfileStorageResult commit_encrypted_face_profile(

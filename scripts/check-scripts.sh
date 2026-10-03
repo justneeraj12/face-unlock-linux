@@ -14,6 +14,7 @@ required_scripts=(
   scripts/audit-dependencies.sh
   scripts/pam-module-path.sh
   scripts/package-deb.sh
+  scripts/face-unlock-setup.sh
   scripts/test-socket-client.sh
   scripts/install-fake-pam-test.sh
   scripts/remove-fake-pam-test.sh

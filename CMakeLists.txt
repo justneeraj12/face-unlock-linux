@@ -63,6 +63,12 @@ install(DIRECTORY
   PATTERN "__pycache__" EXCLUDE
 )
 
+install(PROGRAMS
+  scripts/face-unlock-setup.sh
+  DESTINATION ${CMAKE_INSTALL_BINDIR}
+  RENAME face-unlock-setup
+)
+
 install(DIRECTORY
   packaging/systemd/
   DESTINATION ${CMAKE_INSTALL_DATADIR}/face-unlock-linux/systemd

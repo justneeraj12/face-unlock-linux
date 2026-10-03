@@ -97,39 +97,9 @@ echo "temp_home: $HOME"
 echo "temp_runtime: $XDG_RUNTIME_DIR"
 
 echo
-echo "[test-auth-reasons] Case 1: missing template"
+echo "[test-auth-reasons] Authentication is disabled by default"
 start_daemon
-expect_auth_reason "template_missing"
-stop_daemon
-
-echo
-echo "[test-auth-reasons] Case 2: discarded key template"
-"$template_tool" delete --yes >/dev/null || true
-"$key_tool" delete --yes >/dev/null || true
-"$template_tool" create-placeholder --i-understand-placeholder --overwrite
-start_daemon
-expect_auth_reason "template_not_decryptable"
-stop_daemon
-
-echo
-echo "[test-auth-reasons] Case 3: dev-key template but key deleted"
-"$template_tool" delete --yes >/dev/null || true
-"$key_tool" delete --yes >/dev/null || true
-"$key_tool" create-dev-key --i-understand-dev-key-risk --overwrite
-"$template_tool" create-placeholder --i-understand-placeholder --overwrite --use-dev-key
-"$key_tool" delete --yes
-start_daemon
-expect_auth_reason "key_missing"
-stop_daemon
-
-echo
-echo "[test-auth-reasons] Case 4: dev-key template decrypts but matcher missing"
-"$template_tool" delete --yes >/dev/null || true
-"$key_tool" delete --yes >/dev/null || true
-"$key_tool" create-dev-key --i-understand-dev-key-risk --overwrite
-"$template_tool" create-placeholder --i-understand-placeholder --overwrite --use-dev-key
-start_daemon
-expect_auth_reason "matcher_not_implemented"
+expect_auth_reason "authentication_disabled"
 stop_daemon
 
 echo
