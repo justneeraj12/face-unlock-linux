@@ -60,6 +60,7 @@ yunet_model="$model_dir/face_detection_yunet.onnx"
 sface_model="$model_dir/face_recognition_sface_2021dec.onnx"
 template_path="$data_dir/template.enc"
 key_path="$data_dir/template.key"
+manifest_path="$data_dir/enrollment.json"
 
 echo "[face-unlock-setup] CPU face unlock setup"
 echo "Daemon source: ${daemon_source:-missing}"
@@ -164,8 +165,9 @@ echo
 echo "Opening guided enrollment. Complete all five poses and commit the profile."
 "$gui_binary"
 
-if [[ ! -s "$template_path" || ! -s "$key_path" ]]; then
+if [[ ! -s "$template_path" || ! -s "$key_path" || ! -s "$manifest_path" ]]; then
   echo "ERROR: enrollment was not committed. Authentication remains disabled."
+  echo "Expected template, key, and enrollment manifest under: $data_dir"
   echo "Re-run face-unlock-setup when ready."
   exit 1
 fi

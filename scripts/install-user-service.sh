@@ -87,4 +87,4 @@ echo "  ./scripts/test-socket-client.sh ping"
 echo "  ./scripts/test-socket-client.sh auth"
 echo
 echo "Expected auth response should fail closed:"
-echo "  status fail, reason auth_not_implemented"
+echo "  status fail, reason authentication_disabled"
