@@ -18,11 +18,13 @@ target.
 > accuracy, and production PAM integration are not finished. It
 > must not be used as the only authentication method.
 
-![Dot-matrix enrollment scanner](docs/assets/scanner-beta.png)
+![Nocturne face-field enrollment scanner](docs/assets/scanner-beta.png)
 
-The scanner is a lightweight Qt raster animation: a precomputed point cloud,
-batched point draws, a 20 FPS coarse timer only while enrollment is active, and
-no required GPU API. Set `FACE_UNLOCK_REDUCE_MOTION=1` to disable motion.
+The Nocturne-inspired scanner is a lightweight Qt raster animation. A complete
+pin field deforms into facial relief and follows the daemon's normalized head
+pose telemetry; camera frames never enter the GUI. Rendering uses precomputed
+points, batched draws, a 20 FPS coarse timer only while enrollment is active,
+and no required GPU API. Set `FACE_UNLOCK_REDUCE_MOTION=1` to disable motion.
 
 ## Developer beta
 

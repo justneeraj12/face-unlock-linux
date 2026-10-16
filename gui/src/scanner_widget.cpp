@@ -84,6 +84,22 @@ void ScannerWidget::setGuidance(const QString& guidance) {
   update();
 }
 
+void ScannerWidget::setPoseSignal(double yaw, double pitchDelta) {
+  const double boundedYaw = std::isfinite(yaw)
+    ? std::clamp(yaw, -0.32, 0.32)
+    : 0.0;
+  const double boundedPitch = std::isfinite(pitchDelta)
+    ? std::clamp(pitchDelta, -0.09, 0.09)
+    : 0.0;
+  if (std::abs(poseYaw_ - boundedYaw) < 0.001 &&
+      std::abs(posePitchDelta_ - boundedPitch) < 0.001) {
+    return;
+  }
+  poseYaw_ = boundedYaw;
+  posePitchDelta_ = boundedPitch;
+  update();
+}
+
 void ScannerWidget::setAnimationPhaseForTest(double phase) {
   phase_ = clamp01(phase);
   fixedPhase_ = true;
@@ -126,49 +142,47 @@ void ScannerWidget::updateTimer() {
 
 QString ScannerWidget::stateLabel() const {
   switch (state_) {
-    case State::Idle: return QStringLiteral("LOCAL SCANNER IDLE");
-    case State::Scanning: return QStringLiteral("BUILDING FACE PROFILE");
-    case State::Validating: return QStringLiteral("VALIDATING PROFILE");
-    case State::Complete: return QStringLiteral("PROFILE SEALED");
-    case State::Error: return QStringLiteral("SCAN PAUSED");
+    case State::Idle: return QStringLiteral("FACE FIELD / STANDBY");
+    case State::Scanning: return QStringLiteral("PROFILE ACQUISITION");
+    case State::Validating: return QStringLiteral("IDENTITY CONSISTENCY");
+    case State::Complete: return QStringLiteral("LOCAL PROFILE SEALED");
+    case State::Error: return QStringLiteral("SIGNAL LOST / PASSWORD READY");
   }
-  return QStringLiteral("LOCAL SCANNER");
+  return QStringLiteral("FACE FIELD / LOCAL");
 }
 
 void ScannerWidget::buildPointCloud() {
   points_.clear();
-  points_.reserve(760);
+  points_.reserve(1025);
 
-  constexpr int columns = 31;
-  constexpr int rows = 37;
+  constexpr int columns = 41;
+  constexpr int rows = 25;
   for (int row = 0; row < rows; ++row) {
-    const double y = -1.08 + 2.16 * row / static_cast<double>(rows - 1);
+    const double y = -0.82 + 1.64 * row / static_cast<double>(rows - 1);
     for (int column = 0; column < columns; ++column) {
-      const double x = -0.86 + 1.72 * column /
+      const double x = -1.35 + 2.70 * column /
         static_cast<double>(columns - 1);
 
-      const double jawWidth = 0.78 - 0.18 * std::max(0.0, y - 0.34);
+      const double faceY = y * 1.18;
+      const double jawWidth = 0.69 - 0.13 * std::max(0.0, faceY - 0.22);
       const double ellipse = (x * x) / (jawWidth * jawWidth) +
-        (y * y) / (1.08 * 1.08);
-      if (ellipse > 1.0) continue;
-      const bool eyeGap = std::abs(y + 0.20) < 0.035 &&
-        std::abs(std::abs(x) - 0.27) < 0.095;
-      const bool mouthGap = std::abs(y - 0.47) < 0.025 &&
-        std::abs(x) < 0.19;
-      if (eyeGap || mouthGap) continue;
-
+        (faceY * faceY) / (0.88 * 0.88);
       const double dome = std::sqrt(std::max(0.0, 1.0 - ellipse));
-      const double nose = 0.42 * gaussian(x, y, 0.0, 0.02, 0.055);
-      const double eyeLeft = 0.18 * gaussian(x, y, -0.27, -0.20, 0.028);
-      const double eyeRight = 0.18 * gaussian(x, y, 0.27, -0.20, 0.028);
-      const double mouth = 0.10 * gaussian(x, y, 0.0, 0.48, 0.045);
-      const double cheekLeft = 0.11 * gaussian(x, y, -0.37, 0.14, 0.12);
-      const double cheekRight = 0.11 * gaussian(x, y, 0.37, 0.14, 0.12);
+      const double nose = 0.38 * gaussian(x, faceY, 0.0, 0.00, 0.050);
+      const double brow = 0.07 * gaussian(x, faceY, 0.0, -0.30, 0.22);
+      const double eyeLeft = 0.15 * gaussian(x, faceY, -0.25, -0.18, 0.024);
+      const double eyeRight = 0.15 * gaussian(x, faceY, 0.25, -0.18, 0.024);
+      const double mouth = 0.09 * gaussian(x, faceY, 0.0, 0.43, 0.042);
+      const double cheekLeft = 0.10 * gaussian(x, faceY, -0.34, 0.12, 0.10);
+      const double cheekRight = 0.10 * gaussian(x, faceY, 0.34, 0.12, 0.10);
+      const double pressure = ellipse <= 1.0
+        ? 0.68 * dome + nose + brow + cheekLeft + cheekRight -
+          eyeLeft - eyeRight - mouth
+        : 0.0;
       points_.push_back(FacePoint{
         x,
         y,
-        0.72 * dome + nose + cheekLeft + cheekRight -
-          eyeLeft - eyeRight - mouth,
+        std::max(0.0, pressure),
       });
     }
   }
@@ -181,21 +195,26 @@ void ScannerWidget::paintEvent(QPaintEvent* event) {
   painter.setRenderHint(QPainter::Antialiasing, false);
 
   const QRectF bounds = rect();
-  const QColor background(5, 10, 18);
-  const QColor panel(8, 18, 29);
-  const QColor grid(37, 67, 82, 90);
-  const QColor cyan(77, 235, 218);
-  const QColor blue(69, 145, 255);
-  const QColor magenta(225, 86, 255);
-  const QColor muted(135, 162, 174);
-  const QColor danger(255, 104, 112);
-  const QColor success(115, 255, 177);
+  // Shared with Nocturne's default NOC palette. Keep these local so the
+  // enrollment client has no runtime dependency on the desktop shell.
+  const QColor background(7, 9, 10);
+  const QColor panel(11, 15, 16);
+  const QColor line(27, 41, 37);
+  const QColor text(167, 184, 177);
+  const QColor muted(77, 93, 88);
+  const QColor accent(95, 143, 118);
+  const QColor accent2(71, 116, 99);
+  const QColor copper(185, 110, 71);
+  const QColor danger(199, 92, 102);
+  const QColor cream(255, 240, 212);
 
   painter.fillRect(bounds, background);
   painter.fillRect(bounds.adjusted(1, 1, -1, -1), panel);
 
+  QColor grid = line;
+  grid.setAlpha(82);
   painter.setPen(QPen(grid, 1));
-  const int gridStep = 28;
+  const int gridStep = 32;
   for (int x = 0; x < width(); x += gridStep) painter.drawLine(x, 0, x, height());
   for (int y = 0; y < height(); y += gridStep) painter.drawLine(0, y, width(), y);
 
@@ -208,57 +227,72 @@ void ScannerWidget::paintEvent(QPaintEvent* event) {
   morph = smoothstep(morph);
 
   const double pulse = 0.5 + 0.5 * std::sin(phase_ * 2.0 * kPi);
-  const double yaw = shouldAnimate()
-    ? 0.25 * std::sin(phase_ * 2.0 * kPi)
-    : (state_ == State::Complete ? 0.08 : 0.0);
+  const double idleDrift = shouldAnimate()
+    ? 0.018 * std::sin(phase_ * 2.0 * kPi)
+    : 0.0;
+  const double yaw = poseYaw_ * 1.45 + idleDrift;
   const double cosine = std::cos(yaw);
   const double sine = std::sin(yaw);
-  const QPointF center(width() * 0.5, height() * 0.54);
-  const double scale = std::min(width() * 0.29, height() * 0.38);
+  const QPointF center(
+    width() * 0.5,
+    height() * 0.53 - posePitchDelta_ * height() * 0.70
+  );
+  const double scale = std::min(width() * 0.24, height() * 0.35);
 
   std::array<QVector<QPointF>, 5> buckets;
-  for (auto& bucket : buckets) bucket.reserve(points_.size() / 4);
+  for (auto& bucket : buckets) bucket.reserve(points_.size() / 5 + 16);
 
   for (const FacePoint& point : points_) {
     const double z = point.depth * morph;
     const double rx = point.x * cosine + z * sine;
     const double rz = -point.x * sine + z * cosine;
-    const double perspective = 1.0 / (1.28 - 0.30 * rz);
-    const double planeSpread = 1.0 + (1.0 - morph) * 0.42;
-    const double px = center.x() + rx * scale * perspective * planeSpread;
+    const double perspective = 1.0 / (1.24 - 0.27 * rz);
+    const double px = center.x() + rx * scale * perspective;
     const double py = center.y() + point.y * scale * perspective;
     const int bucket = std::clamp(
-      static_cast<int>((rz + 0.75) * 2.5), 0, 4
+      static_cast<int>(z * 5.0), 0, 4
     );
     buckets[static_cast<std::size_t>(bucket)].append(QPointF(px, py));
   }
 
   const QColor activeColor = state_ == State::Complete
-    ? success
-    : (state_ == State::Error ? danger : cyan);
+    ? cream
+    : (state_ == State::Error ? danger : accent);
   for (std::size_t index = 0; index < buckets.size(); ++index) {
     const double depth = index / 4.0;
-    QColor color = mixed(blue, activeColor, 0.30 + 0.70 * depth);
-    color.setAlpha(105 + static_cast<int>(125 * depth));
-    painter.setPen(QPen(color, 1.2 + depth * 1.8, Qt::SolidLine, Qt::RoundCap));
+    QColor color = mixed(muted, activeColor, 0.08 + 0.92 * depth);
+    color.setAlpha(120 + static_cast<int>(125 * depth));
+    painter.setPen(QPen(color, 1.0 + depth * 1.7, Qt::SolidLine, Qt::RoundCap));
     painter.drawPoints(buckets[index]);
   }
 
   if (shouldAnimate()) {
-    const double scanY = center.y() - scale + (2.0 * scale * phase_);
-    QColor scan = mixed(cyan, magenta, pulse);
-    scan.setAlpha(165);
+    const double scanY = center.y() - scale * 0.82 +
+      (1.64 * scale * phase_);
+    QColor scan = mixed(accent, copper, pulse);
+    scan.setAlpha(185);
     painter.setPen(QPen(scan, 1));
     painter.drawLine(
-      QPointF(center.x() - scale * 0.95, scanY),
-      QPointF(center.x() + scale * 0.95, scanY)
+      QPointF(center.x() - scale * 1.36, scanY),
+      QPointF(center.x() + scale * 1.36, scanY)
     );
   }
+
+  const QRectF fieldFrame(
+    center.x() - scale * 1.40,
+    center.y() - scale * 0.86,
+    scale * 2.80,
+    scale * 1.72
+  );
+  QColor fieldLine = state_ == State::Error ? danger : accent2;
+  fieldLine.setAlpha(110);
+  painter.setPen(QPen(fieldLine, 1));
+  painter.drawRect(fieldFrame);
 
   painter.setRenderHint(QPainter::Antialiasing, true);
   const QRectF frame = bounds.adjusted(18, 18, -18, -18);
   const double corner = 24.0;
-  painter.setPen(QPen(mixed(blue, cyan, 0.65), 1.5));
+  painter.setPen(QPen(state_ == State::Error ? danger : accent2, 1.25));
   painter.drawLine(frame.topLeft(), frame.topLeft() + QPointF(corner, 0));
   painter.drawLine(frame.topLeft(), frame.topLeft() + QPointF(0, corner));
   painter.drawLine(frame.topRight(), frame.topRight() - QPointF(corner, 0));
@@ -269,17 +303,29 @@ void ScannerWidget::paintEvent(QPaintEvent* event) {
   painter.drawLine(frame.bottomRight(), frame.bottomRight() - QPointF(0, corner));
 
   QFont labelFont = font();
-  labelFont.setFamilies({QStringLiteral("Monospace")});
+  labelFont.setFamilies({
+    QStringLiteral("MesloLGS Nerd Font Mono"),
+    QStringLiteral("Monospace")
+  });
   labelFont.setStyleHint(QFont::Monospace);
   labelFont.setLetterSpacing(QFont::AbsoluteSpacing, 1.2);
   labelFont.setPointSizeF(std::max(8.0, labelFont.pointSizeF() - 1.0));
   painter.setFont(labelFont);
-  painter.setPen(muted);
+  painter.setPen(text);
   painter.drawText(
     QRectF(28, 22, width() - 56, 24),
     Qt::AlignLeft | Qt::AlignVCenter,
-    QStringLiteral("LOCAL / CPU / PRIVATE")
+    QStringLiteral("NOC://LOCAL_BIOMETRIC  /  CPU  /  PRIVATE")
   );
+  painter.setPen(accent2);
+  painter.drawText(
+    QRectF(28, 22, width() - 56, 24),
+    Qt::AlignRight | Qt::AlignVCenter,
+    QStringLiteral("YAW %1  /  PITCH %2")
+      .arg(poseYaw_, 0, 'f', 2)
+      .arg(posePitchDelta_, 0, 'f', 2)
+  );
+  painter.setPen(muted);
   painter.drawText(
     QRectF(28, height() - 48, width() - 56, 24),
     Qt::AlignLeft | Qt::AlignVCenter,
@@ -311,6 +357,7 @@ bool renderScannerPreview(const QString& path) {
   scanner.setScannerState(ScannerWidget::State::Scanning);
   scanner.setProgress(68);
   scanner.setGuidance(QStringLiteral("TURN SLIGHTLY LEFT"));
+  scanner.setPoseSignal(-0.18, 0.01);
   scanner.setAnimationPhaseForTest(0.125);
 
   QImage image(scanner.size(), QImage::Format_ARGB32_Premultiplied);

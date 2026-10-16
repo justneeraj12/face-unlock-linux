@@ -14,7 +14,8 @@ pipeline:
 - multi-pose profile construction and score-only matching exist in C++ and Python
 - daemon enrollment sessions and encrypted profile commit are implemented
 - the Qt GUI drives consent-gated enrollment and encrypted commit
-- the Qt GUI includes a low-cost dot-matrix scanner with an offscreen test
+- the Qt GUI includes a low-cost Nocturne face-field scanner driven by
+  privacy-safe pose telemetry, with an offscreen test
 - independent held-out samples gate storage for every pose
 - a conservative matcher requires two matching qualified frames
 - each request is bounded to three qualified candidates and 2.8 seconds
@@ -83,7 +84,7 @@ calibration, presentation-attack evaluation, and Hyprlock-native autostart.
 - development key and placeholder template tools
 - decryptability metadata without plaintext output
 - Qt6 consent-gated enrollment controls, automatic sampling, pose guidance, and quality feedback
-- adaptive 20 FPS dot-matrix scanner that stops its timer while idle or hidden
+- adaptive 20 FPS pin-field scanner that stops its timer while idle or hidden
 - separately confirmed encrypted commit and complete local profile/key Forget Me flow
 - GUI-inclusive CPack Debian packages, desktop launcher, and systemd user service assets
 - interactive `face-unlock-setup` orchestration with rollback-on-validation-failure

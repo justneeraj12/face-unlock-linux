@@ -32,11 +32,16 @@ The app provides:
 
 The GUI does not receive or save camera frames. A live preview remains planned.
 
-The enrollment surface includes a lightweight dot-matrix face scanner. It is a
-QPainter raster widget with a precomputed point cloud, batched depth groups,
+The enrollment surface includes a lightweight Nocturne-style face-field
+scanner. A full rectangular matrix of pins deforms into facial relief instead
+of drawing a detached face mask. The relief follows normalized yaw and pitch
+telemetry already present in enrollment status, while camera frames remain
+inside the daemon.
+
+It is a QPainter raster widget with precomputed geometry, batched depth groups,
 and a coarse 20 FPS timer that runs only during collection or validation. It
-does not require OpenGL, CUDA, or a discrete GPU. Set
-`FACE_UNLOCK_REDUCE_MOTION=1` to disable animation.
+does not use blur, shaders, OpenGL, CUDA, or a discrete GPU. The timer stops
+while idle or hidden. Set `FACE_UNLOCK_REDUCE_MOTION=1` to disable animation.
 
 ## Requirements
 

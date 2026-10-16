@@ -23,6 +23,7 @@ class ScannerWidget final : public QWidget {
   void setScannerState(State state);
   void setProgress(int progress);
   void setGuidance(const QString& guidance);
+  void setPoseSignal(double yaw, double pitchDelta);
   void setAnimationPhaseForTest(double phase);
 
   QSize sizeHint() const override;
@@ -51,6 +52,8 @@ class ScannerWidget final : public QWidget {
   QString guidance_ = QStringLiteral("READY");
   int progress_ = 0;
   double phase_ = 0.0;
+  double poseYaw_ = 0.0;
+  double posePitchDelta_ = 0.0;
   bool fixedPhase_ = false;
 };
 

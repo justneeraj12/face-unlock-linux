@@ -187,6 +187,7 @@ void applyEnrollmentSnapshot(
       ? poseInstruction(snapshot.missingPoses.front())
       : friendlyReason(snapshot.reason)
   );
+  ui.scanner->setPoseSignal(snapshot.poseYaw, snapshot.posePitchDelta);
 
   ui.center->setChecked(
     poseComplete(snapshot, QStringLiteral("center"))

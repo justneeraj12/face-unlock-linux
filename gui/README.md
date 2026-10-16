@@ -14,15 +14,19 @@ The GUI now drives the daemon-owned native enrollment flow:
 - cancel with in-memory sample erasure
 - separate confirmation before encrypted profile commit
 - Forget Me deletion of the profile, manifest, and local key
-- a dot-matrix scanner that grows with enrollment progress
+- a Nocturne-style pin-field scanner that grows with enrollment progress and
+  responds to normalized head-pose telemetry
 
 Camera frames remain inside the daemon. The GUI receives status and metrics,
 not images. Live preview is still pending.
 
-The scanner precomputes its face point cloud, batches point draws by depth, and
-uses a coarse 20 FPS timer only while collecting or validating. It stops while
-idle or hidden and requires no GPU API. Disable motion with
-`FACE_UNLOCK_REDUCE_MOTION=1`.
+The scanner precomputes a rectangular pin field with a facial pressure surface,
+batches point draws by depth, and uses a coarse 20 FPS timer only while
+collecting or validating. The daemon's yaw and pitch values move the relief;
+the GUI still receives no camera frame or landmark coordinates. The palette
+matches Nocturne's NOC shell defaults without adding a runtime dependency on
+that shell. Animation stops while idle or hidden and requires no GPU API.
+Disable motion with `FACE_UNLOCK_REDUCE_MOTION=1`.
 
 Authentication acceptance, liveness protection, PAM installation, and desktop
 unlock integration remain disabled.
