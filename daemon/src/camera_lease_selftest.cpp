@@ -109,6 +109,23 @@ int main() {
     require(manager.snapshot(snapshot, frames_total) &&
             snapshot.cols == 64 && snapshot.rows == 48,
             "active camera snapshot failed");
+    cv::Mat unchanged_snapshot;
+    unsigned long long unchanged_total = 0;
+    require(!manager.snapshot(
+              unchanged_snapshot,
+              unchanged_total,
+              frames_total
+            ) && unchanged_snapshot.empty(),
+            "unchanged camera frame was copied");
+    cv::Mat next_snapshot;
+    unsigned long long next_total = 0;
+    require(manager.wait_for_snapshot(
+              next_snapshot,
+              next_total,
+              frames_total,
+              100
+            ) && next_total > frames_total && !next_snapshot.empty(),
+            "fresh camera frame wait failed");
 
     require(manager.renew(300), "active camera lease was not renewed");
     std::this_thread::sleep_for(std::chrono::milliseconds(160));

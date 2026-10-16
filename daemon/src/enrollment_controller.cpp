@@ -104,13 +104,19 @@ EnrollmentOperationResult EnrollmentController::capture() {
 
   cv::Mat frame;
   unsigned long long frames_total = 0;
-  if (!camera_->snapshot(frame, frames_total)) {
+  if (!camera_->snapshot(
+        frame,
+        frames_total,
+        last_processed_frames_total_
+      )) {
     EnrollmentOperationResult current = status();
     if (!current.ok) return current;
-    return result(false, "camera_not_ready");
-  }
-  if (frames_total <= last_processed_frames_total_) {
-    return result(false, "camera_frame_unchanged");
+    const CameraLeaseStatus camera_status = camera_->status();
+    return result(
+      false,
+      camera_status.frame_available ?
+        "camera_frame_unchanged" : "camera_not_ready"
+    );
   }
   last_processed_frames_total_ = frames_total;
 

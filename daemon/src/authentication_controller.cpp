@@ -4,7 +4,6 @@
 #include <chrono>
 #include <cmath>
 #include <stdexcept>
-#include <thread>
 #include <utility>
 
 #include "verification_pipeline.h"
@@ -51,7 +50,7 @@ AuthenticationController::AuthenticationController(
   FaceEmbedder* embedder,
   FaceProfileLoader profile_loader,
   AuthenticationPolicy policy,
-  FrameQualityPolicy quality_policy
+  const FrameQualityPolicy& quality_policy
 ) :
     camera_(camera),
     detector_(detector),
@@ -145,11 +144,12 @@ AuthenticationResult AuthenticationController::authenticate() {
 
     cv::Mat frame;
     unsigned long long frame_number = 0;
-    if (!camera_->snapshot(frame, frame_number) ||
-        frame_number == last_frame_number) {
-      std::this_thread::sleep_for(
-        std::chrono::milliseconds(policy_.poll_interval_ms)
-      );
+    if (!camera_->wait_for_snapshot(
+          frame,
+          frame_number,
+          last_frame_number,
+          policy_.poll_interval_ms
+        )) {
       continue;
     }
     last_frame_number = frame_number;

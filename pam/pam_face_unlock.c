@@ -13,6 +13,7 @@
 #include <sys/types.h>
 #include <sys/un.h>
 #include <syslog.h>
+#include <time.h>
 #include <unistd.h>
 
 static int option_debug(int argc, const char **argv) {
@@ -26,7 +27,7 @@ static int option_debug(int argc, const char **argv) {
 }
 
 static int option_timeout_ms(int argc, const char **argv) {
-  int timeout_ms = 700;
+  int timeout_ms = 4000;
 
   for (int i = 0; i < argc; ++i) {
     const char *prefix = "timeout_ms=";
@@ -104,10 +105,50 @@ static int set_nonblocking(int fd) {
   return fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 }
 
+static long long monotonic_ms(void) {
+  struct timespec value;
+
+  if (clock_gettime(CLOCK_MONOTONIC, &value) != 0) {
+    return -1;
+  }
+
+  return (long long)value.tv_sec * 1000LL +
+         (long long)value.tv_nsec / 1000000LL;
+}
+
+static int wait_fd_until(int fd, short events, long long deadline_ms) {
+  for (;;) {
+    const long long now_ms = monotonic_ms();
+
+    if (now_ms < 0 || now_ms >= deadline_ms) {
+      return -1;
+    }
+
+    struct pollfd pfd;
+    memset(&pfd, 0, sizeof(pfd));
+    pfd.fd = fd;
+    pfd.events = events;
+
+    const int remaining_ms = (int)(deadline_ms - now_ms);
+    const int rc = poll(&pfd, 1, remaining_ms);
+
+    if (rc < 0 && errno == EINTR) {
+      continue;
+    }
+    if (rc <= 0) {
+      return -1;
+    }
+    if ((pfd.revents & events) != 0) {
+      return 0;
+    }
+    return -1;
+  }
+}
+
 static int connect_socket_with_timeout(
   pam_handle_t *pamh,
   const char *socket_path,
-  int timeout_ms
+  long long deadline_ms
 ) {
   int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
 
@@ -149,15 +190,7 @@ static int connect_socket_with_timeout(
     return -1;
   }
 
-  struct pollfd pfd;
-  memset(&pfd, 0, sizeof(pfd));
-
-  pfd.fd = fd;
-  pfd.events = POLLOUT;
-
-  rc = poll(&pfd, 1, timeout_ms);
-
-  if (rc <= 0) {
+  if (wait_fd_until(fd, POLLOUT, deadline_ms) < 0) {
     pam_syslog(pamh, LOG_NOTICE,
                "face_unlock: connect timeout for %s", socket_path);
     close(fd);
@@ -187,48 +220,36 @@ static int connect_socket_with_timeout(
   return fd;
 }
 
-static int wait_writable_or_readable(int fd, short events, int timeout_ms) {
-  struct pollfd pfd;
-  memset(&pfd, 0, sizeof(pfd));
-
-  pfd.fd = fd;
-  pfd.events = events;
-
-  int rc = poll(&pfd, 1, timeout_ms);
-
-  if (rc <= 0) {
-    return -1;
-  }
-
-  if ((pfd.revents & events) == 0) {
-    return -1;
-  }
-
-  return 0;
-}
-
 static int send_auth_request(
   pam_handle_t *pamh,
   int fd,
-  const char *pam_user,
-  int timeout_ms
+  long long deadline_ms
 ) {
-  char request[512];
+  static const char request[] =
+    "{\"op\":\"auth\",\"client\":\"pam_face_unlock\"}\n";
+  size_t offset = 0;
 
-  snprintf(request, sizeof(request),
-           "{\"op\":\"auth\",\"client\":\"pam_face_unlock\",\"pam_user\":\"%s\"}\n",
-           pam_user != NULL ? pam_user : "");
+  while (offset < sizeof(request) - 1) {
+    if (wait_fd_until(fd, POLLOUT, deadline_ms) < 0) {
+      pam_syslog(pamh, LOG_NOTICE, "face_unlock: send timeout");
+      return -1;
+    }
 
-  if (wait_writable_or_readable(fd, POLLOUT, timeout_ms) < 0) {
-    pam_syslog(pamh, LOG_NOTICE, "face_unlock: send timeout");
-    return -1;
-  }
-
-  ssize_t sent = send(fd, request, strlen(request), MSG_NOSIGNAL);
-
-  if (sent < 0) {
-    pam_syslog(pamh, LOG_NOTICE, "face_unlock: send failed: %s", strerror(errno));
-    return -1;
+    const ssize_t sent = send(
+      fd,
+      request + offset,
+      sizeof(request) - 1 - offset,
+      MSG_NOSIGNAL
+    );
+    if (sent < 0 && (errno == EINTR || errno == EAGAIN)) {
+      continue;
+    }
+    if (sent <= 0) {
+      pam_syslog(pamh, LOG_NOTICE,
+                 "face_unlock: send failed: %s", strerror(errno));
+      return -1;
+    }
+    offset += (size_t)sent;
   }
 
   return 0;
@@ -237,32 +258,52 @@ static int send_auth_request(
 static int read_auth_response(
   pam_handle_t *pamh,
   int fd,
-  int timeout_ms,
+  long long deadline_ms,
   int debug
 ) {
-  if (wait_writable_or_readable(fd, POLLIN, timeout_ms) < 0) {
-    pam_syslog(pamh, LOG_NOTICE, "face_unlock: response timeout");
-    return PAM_AUTH_ERR;
+  char response[4096];
+  size_t offset = 0;
+
+  while (offset < sizeof(response) - 1) {
+    if (wait_fd_until(fd, POLLIN, deadline_ms) < 0) {
+      pam_syslog(pamh, LOG_NOTICE, "face_unlock: response timeout");
+      return PAM_AUTH_ERR;
+    }
+
+    const ssize_t received = recv(
+      fd,
+      response + offset,
+      sizeof(response) - 1 - offset,
+      0
+    );
+    if (received < 0 && (errno == EINTR || errno == EAGAIN)) {
+      continue;
+    }
+    if (received <= 0) {
+      pam_syslog(pamh, LOG_NOTICE, "face_unlock: recv failed");
+      return PAM_AUTH_ERR;
+    }
+    offset += (size_t)received;
+    if (memchr(response, '\n', offset) != NULL) {
+      break;
+    }
   }
 
-  char response[1024];
-
-  ssize_t n = recv(fd, response, sizeof(response) - 1, 0);
-
-  if (n <= 0) {
-    pam_syslog(pamh, LOG_NOTICE, "face_unlock: recv failed");
+  if (offset == sizeof(response) - 1 &&
+      memchr(response, '\n', offset) == NULL) {
+    pam_syslog(pamh, LOG_NOTICE, "face_unlock: response too large");
     return PAM_AUTH_ERR;
   }
-
-  response[n] = '\0';
+  response[offset] = '\0';
 
   if (debug) {
     pam_syslog(pamh, LOG_DEBUG,
                "face_unlock: daemon response: %s", response);
   }
 
-  if (strstr(response, "\"status\":\"ok\"") != NULL &&
-      strstr(response, "\"op\":\"auth\"") != NULL) {
+  static const char success_prefix[] =
+    "{\"status\":\"ok\",\"op\":\"auth\",";
+  if (strncmp(response, success_prefix, sizeof(success_prefix) - 1) == 0) {
     return PAM_SUCCESS;
   }
 
@@ -280,6 +321,13 @@ PAM_EXTERN int pam_sm_authenticate(
   const int debug = option_debug(argc, argv);
   const int timeout_ms = option_timeout_ms(argc, argv);
   const uid_t target_uid = resolve_target_uid(pamh, debug);
+  const long long started_ms = monotonic_ms();
+
+  if (started_ms < 0) {
+    pam_syslog(pamh, LOG_NOTICE, "face_unlock: monotonic clock unavailable");
+    return PAM_AUTH_ERR;
+  }
+  const long long deadline_ms = started_ms + timeout_ms;
 
   char socket_path[256];
   build_socket_path(socket_path, sizeof(socket_path), target_uid);
@@ -290,21 +338,18 @@ PAM_EXTERN int pam_sm_authenticate(
                socket_path, timeout_ms);
   }
 
-  const char *pam_user = NULL;
-  pam_get_user(pamh, &pam_user, NULL);
-
-  int fd = connect_socket_with_timeout(pamh, socket_path, timeout_ms);
+  int fd = connect_socket_with_timeout(pamh, socket_path, deadline_ms);
 
   if (fd < 0) {
     return PAM_AUTH_ERR;
   }
 
-  if (send_auth_request(pamh, fd, pam_user, timeout_ms) < 0) {
+  if (send_auth_request(pamh, fd, deadline_ms) < 0) {
     close(fd);
     return PAM_AUTH_ERR;
   }
 
-  int result = read_auth_response(pamh, fd, timeout_ms, debug);
+  int result = read_auth_response(pamh, fd, deadline_ms, debug);
 
   close(fd);
   return result;

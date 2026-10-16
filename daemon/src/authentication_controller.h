@@ -19,7 +19,7 @@ struct AuthenticationPolicy {
   int total_timeout_ms = 2800;
   int capture_window_ms = 1600;
   int camera_release_timeout_ms = 700;
-  int poll_interval_ms = 5;
+  int poll_interval_ms = 50;
 };
 
 struct AuthenticationResult {
@@ -42,7 +42,7 @@ public:
     FaceEmbedder* embedder,
     FaceProfileLoader profile_loader,
     AuthenticationPolicy policy = AuthenticationPolicy{},
-    FrameQualityPolicy quality_policy = FrameQualityPolicy{}
+    const FrameQualityPolicy& quality_policy = FrameQualityPolicy{}
   );
 
   AuthenticationResult authenticate();

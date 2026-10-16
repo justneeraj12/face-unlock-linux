@@ -24,10 +24,17 @@ class OpenCvCameraSource final : public CameraSource {
 public:
   bool open(int camera_index) override {
     if (!camera_.open(camera_index, cv::CAP_V4L2)) {
-      return false;
+      camera_.release();
+      if (!camera_.open(camera_index, cv::CAP_ANY)) {
+        return false;
+      }
     }
+    // These are best-effort hints: unsupported properties are deliberately
+    // non-fatal because laptop UVC drivers vary widely.
+    camera_.set(cv::CAP_PROP_BUFFERSIZE, 1);
     camera_.set(cv::CAP_PROP_FRAME_WIDTH, 640);
     camera_.set(cv::CAP_PROP_FRAME_HEIGHT, 480);
+    camera_.set(cv::CAP_PROP_FPS, 30);
     return true;
   }
 
@@ -254,12 +261,54 @@ CameraLeaseStatus CameraLeaseManager::status() const {
 
 bool CameraLeaseManager::snapshot(
   cv::Mat& out_frame,
-  unsigned long long& out_frames_total
+  unsigned long long& out_frames_total,
+  unsigned long long after_frames_total
 ) const {
   std::lock_guard<std::mutex> lock(mutex_);
   out_frames_total = frames_total_;
   if (!has_frame_ || latest_frame_.empty() ||
-      state_ != CameraLeaseState::Active) {
+      state_ != CameraLeaseState::Active ||
+      frames_total_ <= after_frames_total) {
+    return false;
+  }
+  latest_frame_.copyTo(out_frame);
+  return true;
+}
+
+bool CameraLeaseManager::wait_for_snapshot(
+  cv::Mat& out_frame,
+  unsigned long long& out_frames_total,
+  unsigned long long after_frames_total,
+  int wait_timeout_ms
+) {
+  if (wait_timeout_ms < 0 || wait_timeout_ms > 5000) {
+    return false;
+  }
+
+  std::unique_lock<std::mutex> lock(mutex_);
+  const auto ready = [this, after_frames_total]() {
+    const bool terminal = shutdown_ ||
+      state_ == CameraLeaseState::Idle ||
+      state_ == CameraLeaseState::Stopping ||
+      state_ == CameraLeaseState::Failed;
+    const bool fresh_frame = state_ == CameraLeaseState::Active &&
+      has_frame_ && !latest_frame_.empty() &&
+      frames_total_ > after_frames_total;
+    return terminal || fresh_frame;
+  };
+
+  if (!ready() && wait_timeout_ms > 0) {
+    condition_.wait_for(
+      lock,
+      std::chrono::milliseconds(wait_timeout_ms),
+      ready
+    );
+  }
+
+  out_frames_total = frames_total_;
+  if (state_ != CameraLeaseState::Active ||
+      !has_frame_ || latest_frame_.empty() ||
+      frames_total_ <= after_frames_total) {
     return false;
   }
   latest_frame_.copyTo(out_frame);
@@ -389,7 +438,7 @@ void CameraLeaseManager::worker_main() {
             "first_frame_timeout" : "lease_deadline";
           state_ = CameraLeaseState::Stopping;
         } else {
-          frame.copyTo(latest_frame_);
+          latest_frame_ = std::move(frame);
           has_frame_ = true;
           ++frames_total_;
           ++lease_frames_;

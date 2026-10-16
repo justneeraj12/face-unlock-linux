@@ -380,7 +380,12 @@ bool read_dev_key_bytes(std::vector<unsigned char>& key) {
     return false;
   }
 
-  return key.size() == crypto_secretbox_KEYBYTES;
+  if (key.size() != crypto_secretbox_KEYBYTES) {
+    if (!key.empty()) sodium_memzero(key.data(), key.size());
+    key.clear();
+    return false;
+  }
+  return true;
 }
 
 std::string template_decrypt_status_value() {
@@ -412,19 +417,21 @@ std::string template_decrypt_status_value() {
   std::string error;
 
   if (!face_unlock::read_file_bytes(get_default_template_path(), encrypted, error)) {
+    sodium_memzero(key.data(), key.size());
     return "template_read_failed";
   }
 
   try {
     face_unlock::EncryptedBlob blob;
-    blob.bytes = encrypted;
+    blob.bytes = std::move(encrypted);
 
-    const std::vector<unsigned char> plaintext =
+    std::vector<unsigned char> plaintext =
       face_unlock::decrypt_template_bytes(blob, key);
-
-    (void)plaintext;
+    sodium_memzero(key.data(), key.size());
+    sodium_memzero(plaintext.data(), plaintext.size());
     return "ok";
   } catch (const std::exception&) {
+    sodium_memzero(key.data(), key.size());
     return "failed";
   }
 }
@@ -437,15 +444,10 @@ std::string template_decrypt_json_fields() {
 
 
 std::string read_text_file(const std::string& path) {
-  std::ifstream input(path);
-
-  if (!input) {
-    return "";
-  }
-
-  std::ostringstream buffer;
-  buffer << input.rdbuf();
-  return buffer.str();
+  std::vector<unsigned char> bytes;
+  std::string error;
+  if (!face_unlock::read_file_bytes(path, bytes, error)) return "";
+  return std::string(bytes.begin(), bytes.end());
 }
 
 std::optional<int> extract_int_config_value(
@@ -887,11 +889,102 @@ bool get_peer_credentials(int client_fd, ucred& credentials) {
 }
 
 void write_json_response(int client_fd, const std::string& response) {
-  const ssize_t bytes_written = ::write(client_fd, response.data(), response.size());
+  constexpr int response_timeout_ms = 750;
+  const auto deadline = std::chrono::steady_clock::now() +
+    std::chrono::milliseconds(response_timeout_ms);
+  std::size_t offset = 0;
 
-  if (bytes_written < 0) {
-    std::cerr << "write_warning: " << std::strerror(errno) << '\n';
+  while (offset < response.size()) {
+    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+      deadline - std::chrono::steady_clock::now()
+    ).count();
+    if (remaining <= 0) {
+      std::cerr << "write_warning: response_timeout\n";
+      return;
+    }
+
+    pollfd pfd {};
+    pfd.fd = client_fd;
+    pfd.events = POLLOUT;
+    const int poll_result = ::poll(&pfd, 1, static_cast<int>(remaining));
+    if (poll_result < 0 && errno == EINTR) continue;
+    if (poll_result <= 0 || (pfd.revents & POLLOUT) == 0) {
+      std::cerr << "write_warning: response_unavailable\n";
+      return;
+    }
+
+    const ssize_t bytes_written = ::send(
+      client_fd,
+      response.data() + offset,
+      response.size() - offset,
+      MSG_NOSIGNAL
+    );
+    if (bytes_written < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+    if (bytes_written <= 0) {
+      std::cerr << "write_warning: " << std::strerror(errno) << '\n';
+      return;
+    }
+    offset += static_cast<std::size_t>(bytes_written);
   }
+}
+
+bool read_client_request(
+  int client_fd,
+  std::string& request,
+  std::string& failure_reason
+) {
+  constexpr std::size_t max_request_bytes = 1024;
+  constexpr int request_timeout_ms = 750;
+  const auto deadline = std::chrono::steady_clock::now() +
+    std::chrono::milliseconds(request_timeout_ms);
+  request.clear();
+
+  while (request.size() < max_request_bytes) {
+    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+      deadline - std::chrono::steady_clock::now()
+    ).count();
+    if (remaining <= 0) {
+      failure_reason = "client_request_timeout";
+      return false;
+    }
+
+    pollfd pfd {};
+    pfd.fd = client_fd;
+    pfd.events = POLLIN;
+    const int poll_result = ::poll(&pfd, 1, static_cast<int>(remaining));
+    if (poll_result < 0 && errno == EINTR) continue;
+    if (poll_result == 0) {
+      failure_reason = "client_request_timeout";
+      return false;
+    }
+    if (poll_result < 0 || (pfd.revents & POLLIN) == 0) {
+      failure_reason = "client_request_unavailable";
+      return false;
+    }
+
+    char buffer[256];
+    const std::size_t available = max_request_bytes - request.size();
+    const ssize_t bytes_read = ::read(
+      client_fd,
+      buffer,
+      std::min(sizeof(buffer), available)
+    );
+    if (bytes_read < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+    if (bytes_read <= 0) {
+      failure_reason = "client_request_incomplete";
+      return false;
+    }
+    request.append(buffer, static_cast<std::size_t>(bytes_read));
+
+    const std::size_t newline = request.find('\n');
+    if (newline != std::string::npos) {
+      request.resize(newline + 1);
+      return true;
+    }
+  }
+
+  failure_reason = "client_request_too_large";
+  return false;
 }
 
 bool root_auth_peer_enabled() {
@@ -1033,63 +1126,28 @@ std::string compact_jsonish(const std::string& request) {
 
 std::string extract_operation(const std::string& request) {
   const std::string compact = compact_jsonish(request);
+  const std::string prefix = "{\"op\":\"";
+  if (compact.compare(0, prefix.size(), prefix) != 0) return "unknown";
+  const std::size_t end = compact.find('"', prefix.size());
+  if (end == std::string::npos || end == prefix.size()) return "unknown";
+  const std::string operation = compact.substr(prefix.size(), end - prefix.size());
 
-  if (compact.find("\"op\":\"enrollment_status\"") != std::string::npos) {
-    return "enrollment_status";
+  if (operation == "enrollment_status" ||
+      operation == "enrollment_capture" ||
+      operation == "enrollment_cancel" ||
+      operation == "enrollment_commit" ||
+      operation == "enrollment_start" ||
+      operation == "detector_status" ||
+      operation == "template_status" ||
+      operation == "camera_status" ||
+      operation == "lockscreen_policy" ||
+      operation == "lockscreen_password_started" ||
+      operation == "lockscreen_cancel" ||
+      operation == "lockscreen_start" ||
+      operation == "auth" ||
+      operation == "ping") {
+    return operation;
   }
-
-  if (compact.find("\"op\":\"enrollment_capture\"") != std::string::npos) {
-    return "enrollment_capture";
-  }
-
-  if (compact.find("\"op\":\"enrollment_cancel\"") != std::string::npos) {
-    return "enrollment_cancel";
-  }
-
-  if (compact.find("\"op\":\"enrollment_commit\"") != std::string::npos) {
-    return "enrollment_commit";
-  }
-
-  if (compact.find("\"op\":\"enrollment_start\"") != std::string::npos) {
-    return "enrollment_start";
-  }
-
-  if (compact.find("\"op\":\"detector_status\"") != std::string::npos) {
-    return "detector_status";
-  }
-
-  if (compact.find("\"op\":\"template_status\"") != std::string::npos) {
-    return "template_status";
-  }
-
-  if (compact.find("\"op\":\"camera_status\"") != std::string::npos) {
-    return "camera_status";
-  }
-
-  if (compact.find("\"op\":\"lockscreen_policy\"") != std::string::npos) {
-    return "lockscreen_policy";
-  }
-
-  if (compact.find("\"op\":\"lockscreen_password_started\"") != std::string::npos) {
-    return "lockscreen_password_started";
-  }
-
-  if (compact.find("\"op\":\"lockscreen_cancel\"") != std::string::npos) {
-    return "lockscreen_cancel";
-  }
-
-  if (compact.find("\"op\":\"lockscreen_start\"") != std::string::npos) {
-    return "lockscreen_start";
-  }
-
-  if (compact.find("\"op\":\"auth\"") != std::string::npos) {
-    return "auth";
-  }
-
-  if (compact.find("\"op\":\"ping\"") != std::string::npos) {
-    return "ping";
-  }
-
   return "unknown";
 }
 
@@ -1550,17 +1608,18 @@ void handle_client(
             << " gid=" << credentials.gid
             << '\n';
 
-  char buffer[1024] {};
   std::string request;
-  const ssize_t bytes_read = ::read(client_fd, buffer, sizeof(buffer) - 1);
-
-  if (bytes_read < 0) {
-    std::cerr << "read_warning: " << std::strerror(errno) << '\n';
-  } else {
-    buffer[bytes_read] = '\0';
-    request = buffer;
-    std::cout << "client_request: " << request << '\n';
+  std::string request_failure;
+  if (!read_client_request(client_fd, request, request_failure)) {
+    std::cout << "client_request_status: " << request_failure << '\n';
+    write_json_response(
+      client_fd,
+      "{\"status\":\"fail\",\"reason\":\"" + request_failure + "\"}\n"
+    );
+    ::close(client_fd);
+    return;
   }
+  std::cout << "client_request_status: complete\n";
 
   const std::string operation = extract_operation(request);
   const std::string policy = peer_policy_decision(credentials, operation);

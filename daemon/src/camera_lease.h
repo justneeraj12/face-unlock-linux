@@ -88,8 +88,15 @@ public:
   CameraLeaseStatus status() const;
   bool snapshot(
     cv::Mat& out_frame,
-    unsigned long long& out_frames_total
+    unsigned long long& out_frames_total,
+    unsigned long long after_frames_total = 0
   ) const;
+  bool wait_for_snapshot(
+    cv::Mat& out_frame,
+    unsigned long long& out_frames_total,
+    unsigned long long after_frames_total,
+    int wait_timeout_ms
+  );
 
   const CameraLeasePolicy& policy() const;
 

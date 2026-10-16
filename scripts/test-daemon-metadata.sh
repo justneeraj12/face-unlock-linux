@@ -81,6 +81,41 @@ fi
 echo "socket_status: present"
 
 echo
+echo "[test-daemon-metadata] Reject stalled client without wedging daemon"
+stalled_response="$(python3 - "$socket_path" <<'PY'
+import socket
+import sys
+import time
+
+client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+client.settimeout(2.0)
+client.connect(sys.argv[1])
+time.sleep(0.9)
+chunks = bytearray()
+while b"\n" not in chunks:
+    chunk = client.recv(1024)
+    if not chunk:
+        break
+    chunks.extend(chunk)
+client.close()
+print(bytes(chunks).decode("utf-8", errors="replace").strip())
+PY
+)"
+if [[ "$stalled_response" != *'"reason":"client_request_timeout"'* ]]; then
+  echo "ERROR: stalled client was not rejected safely"
+  echo "$stalled_response"
+  exit 1
+fi
+ping_after_stall="$("$client" ping)"
+if [[ "$ping_after_stall" != *'"status":"ok"'* ]]; then
+  echo "ERROR: daemon did not recover after stalled client"
+  echo "$ping_after_stall"
+  exit 1
+fi
+echo "stalled_client_status: rejected"
+echo "post_stall_ping_status: ok"
+
+echo
 echo "[test-daemon-metadata] Query template_status metadata"
 response="$("$client" template_status)"
 
@@ -144,7 +179,7 @@ echo "lockscreen_response: $lockscreen_response"
 for expected in \
   '"op":"lockscreen_policy"' \
   '"maximum_candidates":3' \
-  '"deadline_ms":1000' \
+  '"deadline_ms":2800' \
   '"illumination_settle_ms":200' \
   '"low_quality_counts_as_candidate":false' \
   '"illumination_owner":"lock_screen"' \
