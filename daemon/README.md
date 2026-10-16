@@ -97,14 +97,17 @@ model:
 
 The enrollment operations collect one qualified sample per capture request,
 report five-pose progress, close the camera when ready, and commit an encrypted
-profile only after all pose slots are complete. The Qt GUI still needs to be
-connected. See [native enrollment](../docs/native-enrollment.md).
+profile only after all pose slots and held-out validation are complete. The Qt
+GUI drives this protocol without receiving camera frames. See
+[native enrollment](../docs/native-enrollment.md).
 
 ## Authentication state
 
-Real matching is not implemented. Authentication therefore fails closed with
-reasons such as template_missing, key_missing, template_decrypt_failed,
-matcher_not_implemented, or too_many_attempts.
+Native matching is implemented but disabled by default. When explicitly
+enabled, it loads the encrypted profile, requires multiple qualified matching
+frames, bounds the request by candidate and time limits, and closes the camera
+before returning success. Missing inputs, model mismatches, camera failures,
+timeouts, and exhausted attempts fail closed.
 
 Development-only success requires:
 

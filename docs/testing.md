@@ -134,6 +134,8 @@ It verifies daemon socket responses include:
 - key present
 - decryptability possible_with_dev_key
 - key_storage local_development_key_file
+- a client that sends no request is rejected after the bounded read deadline
+- the daemon still answers a subsequent ping after that stalled client
 
 The test uses daemon --serve mode and does not require a camera.
 
@@ -143,7 +145,7 @@ CTest includes:
 
     lockscreen_auth_policy
 
-The native state-machine test verifies the three-candidate bound, one-second
+The native state-machine test verifies the three-candidate bound, 2.8-second
 deadline, low-light illumination handshake and settle interval, rejection of
 low-quality frames without consuming candidates, immediate password
 cancellation, monotonic timing, and invalid-policy rejection.

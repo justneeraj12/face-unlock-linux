@@ -31,10 +31,13 @@ calibration, presentation-attack evaluation, and Hyprlock-native autostart.
 
 - C++17 per-user daemon
 - OpenCV camera probe, manual loop, and on-demand lease thread
-- per-generation latest-frame memory store with stale-frame clearing
+- per-generation latest-frame memory store with stale-frame clearing,
+  move-based publication, and notification-driven fresh-frame delivery
 - UNIX socket under the user runtime directory
 - socket mode 0600
 - SO_PEERCRED peer checks
+- bounded newline-delimited requests and complete bounded response writes
+- stalled-client rejection with post-timeout recovery coverage
 - same-user policy
 - explicit development-only root auth peer policy
 - bounded failed-attempt state
@@ -69,7 +72,7 @@ calibration, presentation-attack evaluation, and Hyprlock-native autostart.
 ### PAM and safety
 
 - minimal C PAM socket client
-- bounded timeout
+- one monotonic four-second connect/write/read deadline with partial-I/O handling
 - success only on explicit daemon auth success
 - fail-closed missing socket, timeout, and error behavior
 - heavy dependency audit

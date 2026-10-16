@@ -28,8 +28,9 @@ matches Nocturne's NOC shell defaults without adding a runtime dependency on
 that shell. Animation stops while idle or hidden and requires no GPU API.
 Disable motion with `FACE_UNLOCK_REDUCE_MOTION=1`.
 
-Authentication acceptance, liveness protection, PAM installation, and desktop
-unlock integration remain disabled.
+Native authentication is disabled by default and can be enabled only through
+the guarded setup flow after a live validation. Liveness protection and
+automatic desktop unlock integration remain unfinished.
 
 ## Run
 

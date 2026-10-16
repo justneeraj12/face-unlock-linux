@@ -7,7 +7,8 @@ This directory contains the minimal PAM module.
 - builds a PAM module named pam_face_unlock.so
 - connects to the user daemon socket
 - sends an auth request
-- waits for a bounded timeout
+- uses one monotonic deadline across connect, request, and response I/O
+- handles partial socket writes and reads
 - returns PAM_SUCCESS only when daemon returns status ok for op auth
 - returns PAM_AUTH_ERR on timeout, missing socket, failed connection, or fail response
 - does not link OpenCV
@@ -67,7 +68,7 @@ Expected dependency rule:
 
 Supported PAM module options:
 
-    timeout_ms=700
+    timeout_ms=4000
     debug
 
 The timeout value must be between 50 and 5000 milliseconds.

@@ -38,22 +38,22 @@ Implemented today:
 - minimal C PAM IPC module
 - fake PAM service testing
 - systemd user service helpers
-- encrypted template storage scaffold
+- encrypted, versioned face-profile storage
 - optional TorchScript loader scaffold
 - C++ CPU YuNet detector
 - C++ CPU SFace and multi-pose profile libraries
-- Python guided enrollment prototype
-- optional Qt enrollment GUI scaffold
+- native and Python guided enrollment pipelines
+- Qt enrollment GUI with automatic qualified-frame collection
+- bounded native multi-frame authentication, disabled by default
 
 Not implemented yet:
 
-- real face matching
-- persistent biometric enrollment
-- template matching
+- calibrated release acceptance threshold
+- presentation-attack/liveness defense
+- production key storage beyond the local development key
 - production sudo integration
-- lock-screen integration
+- automatic lock-screen submission and status rendering
 - greeter/login integration
-- liveness detection
 
 ## High-level system diagram
 
@@ -218,7 +218,7 @@ Camera status response:
 
 Auth request:
 
-    {"op":"auth","client":"pam_face_unlock","pam_user":"user"}
+    {"op":"auth","client":"pam_face_unlock"}
 
 Default auth response:
 
@@ -316,9 +316,10 @@ Default auth behavior:
 | socket missing | PAM fails and fallback can continue |
 | peer rejected | daemon returns fail |
 | camera unavailable | auth fails |
-| auth not implemented | auth fails |
+| authentication disabled | auth fails and fallback can continue |
+| profile mismatch or unqualified frames | auth fails |
 | too many attempts | auth fails |
-| FACE_UNLOCK_DEV_ALLOW unset | auth fails |
+| enabled native policy and qualified multi-frame match | auth succeeds only after camera release |
 | FACE_UNLOCK_DEV_ALLOW=1 and camera ready | auth succeeds for development only |
 
 Important:
@@ -445,7 +446,7 @@ See docs/cpu-face-profile.md and docs/daemon-detector-scaffold.md.
 | unknown socket op | failure response |
 | peer UID mismatch | peer rejected |
 | configured detector model missing | daemon startup fails |
-| template missing | real auth not implemented yet |
+| template missing | auth fails before opening the camera |
 | PAM timeout | PAM returns auth error |
 | package installed | does not enable PAM automatically |
 

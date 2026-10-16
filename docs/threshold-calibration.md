@@ -4,9 +4,9 @@ This document describes how matching thresholds should be calibrated.
 
 ## Current status
 
-Real matching is not implemented yet.
-
-The daemon currently returns fail-closed auth responses unless development auth is explicitly enabled.
+Native cosine matching and bounded multi-frame agreement are implemented. The
+default threshold is provisional and authentication remains disabled until the
+guarded setup flow completes enrollment and a live validation.
 
 ## Why thresholds matter
 
@@ -58,9 +58,8 @@ Face unlock should be convenience, not the only factor.
 
 ## Attempt limits
 
-The daemon already has max_auth_attempts scaffolding.
-
-Future matching should integrate:
+The daemon enforces bounded candidates, failed qualified-match attempts, and a
+cooldown. Calibration still needs to validate:
 
 - failed match count
 - cooldown period
@@ -99,7 +98,8 @@ Threshold testing should include:
 
 ## Release requirement
 
-No real authentication release should be published until threshold selection is documented and tested.
+No stable authentication release should be published until threshold selection
+is documented and tested.
 
 The selected threshold must be recorded with:
 

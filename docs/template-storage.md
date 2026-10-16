@@ -1,16 +1,16 @@
 # Template Storage
 
-This document describes the encrypted template storage scaffold.
+This document describes encrypted template storage.
 
 ## Current status
 
-The project now includes a libsodium-based encryption utility scaffold.
+The project uses a libsodium-based encrypted, versioned face-profile format.
 
 Current implementation:
 
 - initializes libsodium
 - generates a random symmetric key for self-test
-- encrypts placeholder template bytes with crypto_secretbox
+- encrypts native face-profile bytes with crypto_secretbox
 - atomically writes and replaces encrypted blobs with mode 0600
 - fsyncs the file and parent directory before reporting success
 - reads encrypted blobs without following symlinks
@@ -18,7 +18,9 @@ Current implementation:
 - decrypts and verifies the plaintext
 - removes the temporary self-test file
 
-This is not real biometric enrollment yet.
+The placeholder CLI remains for crypto/status regression tests; native
+enrollment commits real embedding centroids through the same hardened storage
+primitives.
 
 ## Self-test
 
@@ -44,15 +46,15 @@ Expected important output:
     cleanup_status: ok
     status: ok
 
-## Planned template path
+## Template path
 
-Default future template path:
+Default template path:
 
     ~/.local/share/face-unlock/template.enc
 
-## Current encryption design
+## Encryption design
 
-The scaffold uses:
+Profile storage uses:
 
     libsodium crypto_secretbox
 
@@ -64,7 +66,11 @@ The encrypted blob currently contains:
 
 ## Key management
 
-Current self-test key management:
+The crypto self-test uses an in-memory random key. Native enrollment currently
+uses the mode-0600 local development key documented below; production key
+storage remains an open release gate.
+
+Self-test key behavior:
 
 - random key generated in memory
 - key is not saved
@@ -91,9 +97,10 @@ Template files must:
 
 ## Privacy
 
-The current scaffold uses placeholder bytes only.
-
-It does not store real face templates, embeddings, face crops, or raw images.
+Native profiles contain normalized embedding centroids and sample counts. They
+do not contain raw images or face crops. The encrypted payload is authenticated
+and bounded to 1 MiB; plaintext and key temporaries are explicitly wiped after
+use.
 
 ## Template CLI scaffold
 
@@ -105,9 +112,8 @@ Tool:
 
     ./build/daemon/face-unlock-template-tool
 
-This currently creates encrypted placeholder data only.
-
-It does not create real biometric templates.
+This tool creates encrypted placeholder data only. Real profiles are created by
+the daemon-owned enrollment controller and GUI.
 
 ## Key management
 

@@ -55,7 +55,7 @@ Example rollback:
 
 When mature, face unlock should be configured as:
 
-    auth sufficient pam_face_unlock.so timeout_ms=700
+    auth sufficient pam_face_unlock.so timeout_ms=4000
 
 This means:
 

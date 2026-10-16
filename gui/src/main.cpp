@@ -95,7 +95,8 @@ QString consentText() {
     "4. The current key is a local development key file.\n"
     "5. Password fallback must remain available.\n"
     "6. RGB camera enrollment is not liveness protection.\n"
-    "7. Authentication acceptance is still disabled.\n"
+    "7. Authentication is disabled by default and setup enables it only "
+    "after a live validation.\n"
     "8. Forget Me deletes the profile, manifest, and local key.\n"
     "\n"
     "Starting enrollment explicitly consents to local camera processing and "
@@ -431,8 +432,8 @@ int main(int argc, char* argv[]) {
 
   auto* subtitle = new QLabel(QStringLiteral("Native CPU enrollment client"));
   auto* warning = new QLabel(QStringLiteral(
-    "Enrollment is implemented. Authentication acceptance and liveness "
-    "protection are not."
+    "Native matching is experimental and disabled by default. RGB liveness "
+    "protection is not implemented; keep password fallback enabled."
   ));
   warning->setWordWrap(true);
   warning->setStyleSheet(

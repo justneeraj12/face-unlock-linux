@@ -6,12 +6,13 @@ This document describes how face detection, alignment, and embedding models shou
 
 The project currently has:
 
-- Python capture prototype
-- Python embedding prototype using a random stub model
+- native and Python YuNet detection
+- native and Python SFace alignment and embeddings
+- native five-pose enrollment, held-out validation, and bounded matching
+- CPU latency benchmark harnesses
+- Python capture and evaluation prototypes
 - TorchScript export stub
 - optional LibTorch loader scaffold
-
-Real face recognition models are not integrated yet.
 
 ## Goals
 
@@ -28,7 +29,7 @@ Model integration must support:
 
 ## Model categories
 
-The future biometric pipeline may need:
+The biometric pipeline uses or may add:
 
 1. face detector
 2. landmark/alignment model
@@ -144,17 +145,17 @@ Initial target hardware:
 - NVIDIA RTX 3050 Ti
 - Ubuntu 24.04 and 26.04
 
-Initial targets:
+Current targets:
 
 - daemon warm start
-- camera already running
-- auth request under 500 ms
+- on-demand camera open and immediate release after a decision
+- bounded auth request under 2.8 seconds including cold camera startup
 - detector cadence optimized
-- embedding inference under 100 ms on GPU where possible
+- embedding inference under 100 ms on laptop CPUs
 
 ## Integration stages
 
-Recommended stages:
+Implemented integration stages:
 
 1. Python-only evaluation
 2. TorchScript export
@@ -185,7 +186,7 @@ Candidate detectors and embedding models are tracked in:
 
     docs/model-candidates.md
 
-No model is selected yet.
+YuNet and SFace are the selected development CPU baseline.
 
 Model artifacts must not be committed until license and redistribution rights are reviewed.
 

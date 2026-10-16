@@ -14,7 +14,8 @@ This tool can create a raw local development key file:
 
     ~/.local/share/face-unlock/template.key
 
-This is only a scaffold.
+Native enrollment currently creates or reuses this key when committing an
+encrypted profile. It remains development-grade storage.
 
 ## Development key warning
 
@@ -88,11 +89,9 @@ Production key management must:
 
 ## Relationship to templates
 
-Future real encrypted templates should be decryptable only with the user's key.
-
-Current placeholder templates may still use random/discarded keys or development-key scaffolding depending on the test path.
-
-Real biometric enrollment is still not implemented.
+Native biometric profiles are encrypted with the user's local development key.
+Legacy placeholder templates may still use random/discarded keys or the same
+development-key scaffold depending on the test path.
 
 ## Template tool integration
 

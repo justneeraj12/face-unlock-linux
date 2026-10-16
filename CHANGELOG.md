@@ -19,6 +19,16 @@ This project follows a lightweight changelog format inspired by Keep a Changelog
 
 ### Changed
 
+- Camera delivery is notification-driven during authentication and avoids
+  repeatedly copying an unchanged frame; capture also moves the newest frame
+  into the in-memory store and requests a one-frame backend buffer where
+  supported.
+- Camera startup prefers V4L2 and falls back to another available OpenCV
+  backend. The user service now honors `camera_index` from configuration.
+- PAM uses one four-second monotonic budget across connect, partial write, and
+  complete response read instead of applying the timeout to each step.
+- The setup flow requires the encrypted template, key, and enrollment manifest
+  before it can enable authentication.
 - Authentication is controlled by explicit fail-closed configuration and stays
   disabled by default.
 - Hyprlock PAM timeout is four seconds to cover cold camera startup plus the
@@ -28,6 +38,16 @@ This project follows a lightweight changelog format inspired by Keep a Changelog
 - Enrollment uses a 10-second rolling GUI heartbeat instead of erasing progress
   at a fixed deadline, uses a laptop-camera-tolerant pitch band, and exposes
   live normalized yaw/pitch diagnostics.
+
+### Security
+
+- Daemon requests and responses are size- and time-bounded, operations must be
+  the first JSON field, stalled clients are rejected, and raw requests are no
+  longer logged.
+- Config and manifest reads use the bounded no-symlink file reader; temporary
+  profile keys and plaintext are explicitly wiped on status paths.
+- The systemd user unit adds a restrictive umask and additional kernel/control
+  group hardening while keeping PAM installation opt-in.
 
 ## v0.2.0-beta.1 - 2026-10-02
 

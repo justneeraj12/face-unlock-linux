@@ -13,7 +13,7 @@ This roadmap describes direction rather than a release promise.
 - minimal C PAM IPC client and dependency audit
 - guarded fake PAM and sudo rollback tooling
 - libsodium template encryption scaffold
-- optional Qt6 enrollment GUI scaffold
+- Qt6 guided enrollment client with held-out validation and encrypted commit
 - CPU YuNet detector in Python and C++
 - CPU SFace embedding in Python and C++
 - multi-pose profile builders in Python and C++

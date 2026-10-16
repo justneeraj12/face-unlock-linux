@@ -82,9 +82,10 @@ design.
 
 ## Authentication safety
 
-Refreshing GUI status does not send an `auth` request because auth requests
-consume retry attempts. Authentication acceptance remains disabled regardless
-of enrollment state.
+Refreshing GUI status does not send an `auth` request because qualified
+non-matches consume retry attempts. Enrollment alone never enables
+authentication; the guarded setup flow changes that setting only after a live
+validation.
 
 ## Tests
 

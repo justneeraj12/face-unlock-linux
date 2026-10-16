@@ -16,7 +16,7 @@ Local path after build:
 
 The tool manages an encrypted placeholder template file.
 
-This is not real biometric enrollment yet.
+This tool is not the native biometric enrollment path.
 
 It exists to test:
 
@@ -101,16 +101,14 @@ an invalid profile rather than treated as biometric enrollment.
 
 ## Enrollment manifest relationship
 
-Future enrollment will create both:
+Native enrollment and placeholder creation both write:
 
     ~/.local/share/face-unlock/template.enc
     ~/.local/share/face-unlock/enrollment.json
 
-The planned manifest format is documented in:
+The manifest format is documented in:
 
     docs/enrollment-format.md
-
-Current placeholder template creation does not yet write an enrollment manifest.
 
 ## Placeholder enrollment manifest creation
 
