@@ -7,11 +7,117 @@
 #include <QJsonParseError>
 #include <QJsonValue>
 #include <QLocalSocket>
+#include <QTimer>
 
 #include <iostream>
 #include <unistd.h>
 
 namespace face_unlock_gui {
+
+DaemonClient::DaemonClient(QObject* parent, QString socketPath, int timeoutMs)
+    : QObject(parent),
+      socketPath_(socketPath.isEmpty() ? runtimeSocketPath() : socketPath),
+      timeoutMs_(timeoutMs) {}
+
+bool DaemonClient::request(const QString& operation, Callback callback) {
+  // Timer-driven sampling must never accumulate stale work behind a slow camera.
+  if (active_.operation == operation) return false;
+  for (const auto& pending : pending_) {
+    if (pending.operation == operation) return false;
+  }
+  if (pending_.size() >= 8 && operation != QStringLiteral("enrollment_cancel")) return false;
+  Request request{operation, std::move(callback)};
+  if (operation == QStringLiteral("enrollment_cancel")) {
+    QQueue<Request> retained;
+    while (!pending_.isEmpty()) {
+      auto pending = pending_.dequeue();
+      if (!pending.operation.startsWith(QStringLiteral("enrollment_")))
+        retained.enqueue(std::move(pending));
+    }
+    pending_ = std::move(retained);
+    pending_.prepend(std::move(request));
+  } else pending_.enqueue(std::move(request));
+  if (!socket_) startNext();
+  return true;
+}
+
+void DaemonClient::startNext() {
+  if (socket_ || pending_.isEmpty()) return;
+  active_ = pending_.dequeue();
+  response_.clear();
+  socket_ = new QLocalSocket(this);
+  socket_->setReadBufferSize(65537);
+  deadline_ = new QTimer(socket_);
+  deadline_->setSingleShot(true);
+  connect(deadline_, &QTimer::timeout, this, [this]() {
+    fail(QStringLiteral("daemon_response_timeout"));
+  });
+  connect(socket_, &QLocalSocket::connected, this, [this]() {
+    // Keep op first for the daemon's wire protocol.
+    const QByteArray op = QJsonDocument(QJsonArray{active_.operation})
+      .toJson(QJsonDocument::Compact);
+    const QByteArray request = "{\"op\":" + op.mid(1, op.size() - 2) +
+      ",\"client\":\"qt_gui\"}\n";
+    if (socket_->write(request) != request.size())
+      fail(QStringLiteral("daemon_write_failed"));
+  });
+  connect(socket_, &QLocalSocket::readyRead, this, &DaemonClient::readResponse);
+  connect(socket_, &QLocalSocket::errorOccurred, this,
+    [this](QLocalSocket::LocalSocketError) {
+      readResponse();
+      if (socket_) fail(QStringLiteral("daemon_socket_unavailable"));
+    });
+  connect(socket_, &QLocalSocket::disconnected, this, [this]() {
+    readResponse();
+    if (socket_) fail(QStringLiteral("daemon_response_incomplete"));
+  });
+  deadline_->start(timeoutMs_);
+  socket_->connectToServer(socketPath_);
+}
+
+void DaemonClient::readResponse() {
+  if (!socket_) return;
+  response_ += socket_->readAll();
+  if (response_.size() > 65536) {
+    fail(QStringLiteral("daemon_response_too_large"));
+    return;
+  }
+  const auto newline = response_.indexOf('\n');
+  if (newline < 0) return;
+  QJsonParseError error;
+  const auto document = QJsonDocument::fromJson(response_.left(newline), &error);
+  if (error.error != QJsonParseError::NoError || !document.isObject() ||
+      document.object().value(QStringLiteral("op")).toString() != active_.operation) {
+    fail(QStringLiteral("invalid_daemon_response"));
+    return;
+  }
+  finish(QString::fromUtf8(response_.left(newline)));
+}
+
+void DaemonClient::fail(const QString& reason) {
+  finish(QString::fromUtf8(QJsonDocument(QJsonObject{
+    {QStringLiteral("status"), QStringLiteral("fail")},
+    {QStringLiteral("op"), active_.operation},
+    {QStringLiteral("reason"), reason},
+  }).toJson(QJsonDocument::Compact)));
+}
+
+void DaemonClient::finish(const QString& response) {
+  if (!socket_) return;
+  deadline_->stop();
+  socket_->disconnect(this);
+  socket_->abort();
+  socket_->deleteLater();
+  socket_ = nullptr;
+  deadline_ = nullptr;
+  auto callback = std::move(active_.callback);
+  active_ = {};
+  // Finish on a later event turn so callbacks can enqueue work without reentry.
+  QTimer::singleShot(0, this, [this, callback = std::move(callback), response]() {
+    if (callback) callback(response);
+    startNext();
+  });
+}
 
 QString runtimeSocketPath() {
   const QByteArray runtime = qgetenv("XDG_RUNTIME_DIR");

@@ -27,6 +27,7 @@
 namespace {
 
 using face_unlock_gui::EnrollmentSnapshot;
+using face_unlock_gui::DaemonClient;
 using face_unlock_gui::detectorStatusSummary;
 using face_unlock_gui::friendlyReason;
 using face_unlock_gui::parseEnrollmentResponse;
@@ -178,8 +179,7 @@ void applyEnrollmentSnapshot(
     );
   } else if (snapshot.state == QStringLiteral("committed")) {
     guidance = QStringLiteral(
-      "Enrollment is saved. Authentication remains disabled until "
-      "verification is calibrated and reviewed."
+      "Profile saved. Close this window to continue setup and test a live match."
     );
   }
   ui.guidance->setText(guidance);
@@ -268,15 +268,11 @@ void applyEnrollmentSnapshot(
 
   if (active) {
     ui.previewText->setText(QStringLiteral(
-      "The daemon camera is active.\n"
-      "Follow the pose guidance below.\n"
-      "Frames stay inside the daemon and are not saved."
+      "Camera active. Follow the pose guide below. No photos or video are saved."
     ));
   } else {
     ui.previewText->setText(QStringLiteral(
-      "The GUI does not receive camera frames.\n"
-      "The daemon opens the camera only during enrollment.\n"
-      "No raw images are saved."
+      "The camera opens during enrollment. No photos or video are saved."
     ));
   }
 }
@@ -286,29 +282,27 @@ void refreshStatus(QTextEdit* status) {
 }
 
 void refreshDaemonPanels(
+  DaemonClient* client,
   QTextEdit* daemonSummary,
   QTextEdit* templateSummary,
   QTextEdit* authSummary,
   QTextEdit* daemonResponse
 ) {
-  const QString detectorResponse =
-    queryDaemonOperation(QStringLiteral("detector_status"));
-  const QString templateResponse =
-    queryDaemonOperation(QStringLiteral("template_status"));
-
-  daemonSummary->setPlainText(detectorStatusSummary(detectorResponse));
-  templateSummary->setPlainText(templateStatusSummary(templateResponse));
   authSummary->setPlainText(QStringLiteral(
-    "Auth is not queried automatically.\n"
-    "An auth request consumes a retry and cannot currently succeed."
+    "Authentication is tested only on request.\n"
+    "A test opens the camera and a qualified mismatch consumes an attempt."
   ));
-  daemonResponse->setPlainText(
-    QStringLiteral(
-      "Socket: %1\n\n"
-      "detector_status:\n%2\n\n"
-      "template_status:\n%3"
-    ).arg(runtimeSocketPath(), detectorResponse, templateResponse)
-  );
+  daemonResponse->clear();
+  client->request(QStringLiteral("detector_status"),
+    [daemonSummary, daemonResponse](const QString& response) {
+      daemonSummary->setPlainText(detectorStatusSummary(response));
+      daemonResponse->append(response);
+    });
+  client->request(QStringLiteral("template_status"),
+    [templateSummary, daemonResponse](const QString& response) {
+      templateSummary->setPlainText(templateStatusSummary(response));
+      daemonResponse->append(response);
+    });
 }
 
 bool removeIfExists(
@@ -342,8 +336,6 @@ void forgetMe(QWidget* parent, QTextEdit* status) {
     QMessageBox::No
   );
   if (answer != QMessageBox::Yes) return;
-
-  (void)queryDaemonOperation(QStringLiteral("enrollment_cancel"));
 
   QStringList removed;
   QStringList failed;
@@ -421,23 +413,41 @@ int main(int argc, char* argv[]) {
     return ok ? face_unlock_gui::scannerWidgetBenchmark(frames) : 2;
   }
   QWidget window;
-  window.setWindowTitle(QStringLiteral("face-unlock-linux Enrollment"));
+  auto* client = new DaemonClient(&window);
+  window.setWindowTitle(QStringLiteral("Face Unlock — Enrollment"));
+  app.setStyleSheet(QStringLiteral(
+    "QWidget { background: #0b0f10; color: #d5e0da; }"
+    "QLabel { background: transparent; }"
+    "QTabWidget::pane { border: 1px solid #263a31; }"
+    "QTabBar::tab { padding: 10px 22px; color: #8da398; }"
+    "QTabBar::tab:selected { color: #e3ece6; border-bottom: 2px solid #5f8f76; }"
+    "QPushButton { padding: 8px 12px; border: 1px solid #3b5949; border-radius: 5px; }"
+    "QPushButton:hover { background: #20372a; }"
+    "QPushButton:focus { border: 1px solid #b96e47; }"
+    "QPushButton:disabled { color: #607067; border-color: #253029; }"
+    "QCheckBox::indicator { width: 14px; height: 14px; border: 1px solid #607c69; border-radius: 2px; background: #101a14; }"
+    "QCheckBox::indicator:checked { background: #5f8f76; border-color: #b2c9ba; }"
+    "QCheckBox:disabled { color: #95a99e; }"
+    "QTextEdit { background: #07090a; border: 1px solid #263a31; padding: 8px; }"
+    "QProgressBar { border: 1px solid #263a31; border-radius: 4px; text-align: center; min-height: 22px; }"
+    "QProgressBar::chunk { background: #41634f; }"
+  ));
   auto* root = new QVBoxLayout(&window);
 
-  auto* title = new QLabel(QStringLiteral("face-unlock-linux"));
+  auto* title = new QLabel(QStringLiteral("Face Unlock"));
   QFont titleFont = title->font();
   titleFont.setPointSize(20);
   titleFont.setBold(true);
   title->setFont(titleFont);
 
-  auto* subtitle = new QLabel(QStringLiteral("Native CPU enrollment client"));
+  auto* subtitle = new QLabel(QStringLiteral("Set up a private face profile on this device."));
   auto* warning = new QLabel(QStringLiteral(
     "Native matching is experimental and disabled by default. RGB liveness "
     "protection is not implemented; keep password fallback enabled."
   ));
   warning->setWordWrap(true);
   warning->setStyleSheet(
-    QStringLiteral("color: #b00020; font-weight: bold;")
+    QStringLiteral("color: #d79a70;")
   );
 
   root->addWidget(title);
@@ -474,10 +484,12 @@ int main(int argc, char* argv[]) {
     new QPushButton(QStringLiteral("Query detector_status"));
   auto* templateButton =
     new QPushButton(QStringLiteral("Query template_status"));
+  auto* testAuthButton = new QPushButton(QStringLiteral("Test face unlock"));
   statusButtons->addWidget(refreshButton);
   statusButtons->addWidget(refreshDaemonButton);
   statusButtons->addWidget(detectorButton);
   statusButtons->addWidget(templateButton);
+  statusButtons->addWidget(testAuthButton);
   statusButtons->addStretch();
 
   auto addSection = [statusLayout](const QString& name, QWidget* widget) {
@@ -508,18 +520,17 @@ int main(int argc, char* argv[]) {
   ));
 
   auto* previewFrame = new QFrame();
+  previewFrame->setObjectName(QStringLiteral("scannerContainer"));
   previewFrame->setFrameShape(QFrame::StyledPanel);
   previewFrame->setMinimumHeight(330);
   previewFrame->setStyleSheet(QStringLiteral(
-    "QFrame { background-color: #202124; border: 1px solid #555; "
+    "QFrame#scannerContainer { background-color: #0b0f10; border: 1px solid #263a31; "
     "border-radius: 6px; } QLabel { color: #eeeeee; }"
   ));
   auto* previewLayout = new QVBoxLayout(previewFrame);
   auto* scanner = new ScannerWidget();
   auto* previewText = new QLabel(QStringLiteral(
-    "The GUI does not receive camera frames.\n"
-    "The daemon opens the camera only during enrollment.\n"
-    "No raw images are saved."
+    "The camera opens during enrollment. No photos or video are saved."
   ));
   previewText->setAlignment(Qt::AlignCenter);
   previewText->setWordWrap(true);
@@ -532,7 +543,7 @@ int main(int argc, char* argv[]) {
   enrollmentProgress->setFormat(QStringLiteral("Enrollment profile: %p%"));
   auto* enrollmentState = new QLabel(QStringLiteral("State: idle"));
   auto* guidance = new QLabel(QStringLiteral(
-    "Start the daemon with CPU YuNet and SFace, then begin enrollment."
+    "Confirm consent, then look at the camera and start enrollment."
   ));
   guidance->setWordWrap(true);
   QFont guidanceFont = guidance->font();
@@ -599,6 +610,15 @@ int main(int argc, char* argv[]) {
   auto* enrollmentResponse = readOnlyTextEdit(
     QStringLiteral("No enrollment operation yet."), 130
   );
+  auto* diagnosticsToggle = new QPushButton(QStringLiteral("Show enrollment diagnostics"));
+  diagnosticsToggle->setCheckable(true);
+  metrics->hide();
+  enrollmentResponse->hide();
+  QObject::connect(diagnosticsToggle, &QPushButton::toggled,
+    [metrics, enrollmentResponse](bool visible) {
+      metrics->setVisible(visible);
+      enrollmentResponse->setVisible(visible);
+    });
 
   enrollmentLayout->addWidget(enrollmentConsent);
   enrollmentLayout->addWidget(previewFrame);
@@ -610,6 +630,7 @@ int main(int argc, char* argv[]) {
   enrollmentLayout->addLayout(poseRow);
   enrollmentLayout->addWidget(qualityLabel);
   enrollmentLayout->addLayout(qualityRow);
+  enrollmentLayout->addWidget(diagnosticsToggle);
   enrollmentLayout->addWidget(metrics);
   enrollmentLayout->addWidget(enrollmentResponse);
   enrollmentLayout->addStretch();
@@ -664,6 +685,7 @@ int main(int argc, char* argv[]) {
   captureTimer->setInterval(300);
 
   auto processEnrollment = [
+    client,
     enrollmentUi,
     captureTimer,
     status,
@@ -681,19 +703,20 @@ int main(int argc, char* argv[]) {
 
     if (snapshot.state == QStringLiteral("committed")) {
       refreshStatus(status);
-      const QString templateResponse =
-        queryDaemonOperation(QStringLiteral("template_status"));
-      templateSummary->setPlainText(templateStatusSummary(templateResponse));
+      client->request(QStringLiteral("template_status"),
+        [templateSummary](const QString& response) {
+          templateSummary->setPlainText(templateStatusSummary(response));
+        });
     }
   };
 
-  QObject::connect(captureTimer, &QTimer::timeout, [processEnrollment]() {
-    processEnrollment(
-      queryDaemonOperation(QStringLiteral("enrollment_capture"))
-    );
+  QObject::connect(captureTimer, &QTimer::timeout, [client, processEnrollment]() {
+    client->request(QStringLiteral("enrollment_capture"), processEnrollment);
   });
 
   QObject::connect(startEnrollment, &QPushButton::clicked, [
+    client,
+    startEnrollment,
     enrollmentConsent,
     captureTimer,
     processEnrollment,
@@ -709,47 +732,49 @@ int main(int argc, char* argv[]) {
       );
       return;
     }
-    const QString response =
-      queryDaemonOperation(QStringLiteral("enrollment_start"));
-    const EnrollmentSnapshot snapshot = parseEnrollmentResponse(response);
-    processEnrollment(response);
-    if (snapshot.ok && snapshot.state == QStringLiteral("collecting")) {
-      captureTimer->start();
-    }
+    startEnrollment->setEnabled(false);
+    if (!client->request(QStringLiteral("enrollment_start"),
+      [processEnrollment, captureTimer, enrollmentConsent](const QString& response) {
+        const auto snapshot = parseEnrollmentResponse(response);
+        processEnrollment(response);
+        if (snapshot.ok && enrollmentConsent->isChecked() &&
+            snapshot.state == QStringLiteral("collecting"))
+          captureTimer->start();
+      })) startEnrollment->setEnabled(enrollmentConsent->isChecked());
   });
 
-  QObject::connect(captureSample, &QPushButton::clicked, [processEnrollment]() {
-    processEnrollment(
-      queryDaemonOperation(QStringLiteral("enrollment_capture"))
-    );
+  QObject::connect(captureSample, &QPushButton::clicked, [client, processEnrollment]() {
+    client->request(QStringLiteral("enrollment_capture"), processEnrollment);
   });
 
   QObject::connect(refreshEnrollment, &QPushButton::clicked, [
+    client,
+    enrollmentConsent,
     captureTimer,
     processEnrollment
   ]() {
-    const QString response =
-      queryDaemonOperation(QStringLiteral("enrollment_status"));
-    const EnrollmentSnapshot snapshot = parseEnrollmentResponse(response);
-    processEnrollment(response);
-    if (snapshot.ok &&
-        (snapshot.state == QStringLiteral("collecting") ||
-         snapshot.state == QStringLiteral("validating"))) {
-      captureTimer->start();
-    }
+    client->request(QStringLiteral("enrollment_status"),
+      [processEnrollment, captureTimer, enrollmentConsent](const QString& response) {
+        const auto snapshot = parseEnrollmentResponse(response);
+        processEnrollment(response);
+        if (snapshot.ok && enrollmentConsent->isChecked() &&
+            (snapshot.state == QStringLiteral("collecting") ||
+                            snapshot.state == QStringLiteral("validating")))
+          captureTimer->start();
+      });
   });
 
   QObject::connect(cancelEnrollment, &QPushButton::clicked, [
+    client,
     captureTimer,
     processEnrollment
   ]() {
     captureTimer->stop();
-    processEnrollment(
-      queryDaemonOperation(QStringLiteral("enrollment_cancel"))
-    );
+    client->request(QStringLiteral("enrollment_cancel"), processEnrollment);
   });
 
   QObject::connect(commitEnrollment, &QPushButton::clicked, [
+    client,
     processEnrollment,
     &window
   ]() {
@@ -764,16 +789,21 @@ int main(int argc, char* argv[]) {
       QMessageBox::Cancel
     );
     if (answer != QMessageBox::Save) return;
-    processEnrollment(
-      queryDaemonOperation(QStringLiteral("enrollment_commit"))
-    );
+    client->request(QStringLiteral("enrollment_commit"), processEnrollment);
   });
 
   QObject::connect(enrollmentConsent, &QCheckBox::toggled, [
+    client,
+    captureTimer,
+    processEnrollment,
     startEnrollment,
     captureSample,
     commitEnrollment
   ](bool checked) {
+    if (!checked) {
+      captureTimer->stop();
+      client->request(QStringLiteral("enrollment_cancel"), processEnrollment);
+    }
     const bool workflowInactive =
       !captureSample->isEnabled() && !commitEnrollment->isEnabled();
     startEnrollment->setEnabled(checked && workflowInactive);
@@ -784,12 +814,14 @@ int main(int argc, char* argv[]) {
   });
 
   QObject::connect(refreshDaemonButton, &QPushButton::clicked, [
+    client,
     daemonSummary,
     templateSummary,
     authSummary,
     daemonResponse
   ]() {
     refreshDaemonPanels(
+      client,
       daemonSummary,
       templateSummary,
       authSummary,
@@ -798,29 +830,43 @@ int main(int argc, char* argv[]) {
   });
 
   QObject::connect(detectorButton, &QPushButton::clicked, [
+    client,
     daemonSummary,
     daemonResponse
   ]() {
-    const QString response =
-      queryDaemonOperation(QStringLiteral("detector_status"));
-    daemonSummary->setPlainText(detectorStatusSummary(response));
-    daemonResponse->setPlainText(
-      QStringLiteral("Socket: %1\n\nOperation: detector_status\n\n%2")
-        .arg(runtimeSocketPath(), response)
-    );
+    client->request(QStringLiteral("detector_status"),
+      [daemonSummary, daemonResponse](const QString& response) {
+        daemonSummary->setPlainText(detectorStatusSummary(response));
+        daemonResponse->setPlainText(response);
+      });
   });
 
   QObject::connect(templateButton, &QPushButton::clicked, [
+    client,
     templateSummary,
     daemonResponse
   ]() {
-    const QString response =
-      queryDaemonOperation(QStringLiteral("template_status"));
-    templateSummary->setPlainText(templateStatusSummary(response));
-    daemonResponse->setPlainText(
-      QStringLiteral("Socket: %1\n\nOperation: template_status\n\n%2")
-        .arg(runtimeSocketPath(), response)
-    );
+    client->request(QStringLiteral("template_status"),
+      [templateSummary, daemonResponse](const QString& response) {
+        templateSummary->setPlainText(templateStatusSummary(response));
+        daemonResponse->setPlainText(response);
+      });
+  });
+
+  QObject::connect(testAuthButton, &QPushButton::clicked, [=, &window]() {
+    if (captureTimer->isActive()) {
+      authSummary->setPlainText(QStringLiteral("Finish or cancel enrollment before testing."));
+      return;
+    }
+    if (QMessageBox::question(&window, QStringLiteral("Test face unlock"),
+          QStringLiteral("Look at the camera. This opens it for a bounded verification attempt."))
+        != QMessageBox::Yes) return;
+    testAuthButton->setEnabled(false);
+    authSummary->setPlainText(QStringLiteral("Looking for you…"));
+    if (!client->request(QStringLiteral("auth"), [=](const QString& response) {
+      testAuthButton->setEnabled(true);
+      authSummary->setPlainText(response);
+    })) testAuthButton->setEnabled(true);
   });
 
   QObject::connect(understandButton, &QPushButton::clicked, [
@@ -845,6 +891,7 @@ int main(int argc, char* argv[]) {
   });
 
   QObject::connect(forgetButton, &QPushButton::clicked, [
+    client,
     &window,
     status,
     templateSummary,
@@ -852,19 +899,21 @@ int main(int argc, char* argv[]) {
     processEnrollment
   ]() {
     captureTimer->stop();
-    forgetMe(&window, status);
-    processEnrollment(
-      queryDaemonOperation(QStringLiteral("enrollment_status"))
-    );
-    const QString response =
-      queryDaemonOperation(QStringLiteral("template_status"));
-    templateSummary->setPlainText(templateStatusSummary(response));
+    client->request(QStringLiteral("enrollment_cancel"),
+      [=, &window](const QString& response) {
+        processEnrollment(response);
+        forgetMe(&window, status);
+        client->request(QStringLiteral("template_status"),
+          [templateSummary](const QString& response) {
+            templateSummary->setPlainText(templateStatusSummary(response));
+          });
+      });
   });
 
   QObject::connect(closeButton, &QPushButton::clicked, &window, &QWidget::close);
 
-  QObject::connect(&app, &QCoreApplication::aboutToQuit, [captureTimer]() {
-    if (captureTimer->isActive()) {
+  QObject::connect(&app, &QCoreApplication::aboutToQuit, [captureTimer, enrollmentConsent]() {
+    if (captureTimer->isActive() || enrollmentConsent->isChecked()) {
       captureTimer->stop();
       (void)queryDaemonOperation(QStringLiteral("enrollment_cancel"));
     }
@@ -872,6 +921,12 @@ int main(int argc, char* argv[]) {
 
   window.resize(1040, 760);
   window.setMinimumSize(820, 600);
+  tabs->setCurrentIndex(1);
   window.show();
+  if (argc == 3 && std::string(argv[1]) == "--render-window") {
+    QTimer::singleShot(50, &window, [&]() {
+      app.exit(window.grab().save(QString::fromLocal8Bit(argv[2])) ? 0 : 1);
+    });
+  }
   return app.exec();
 }

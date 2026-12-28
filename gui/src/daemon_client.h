@@ -2,8 +2,36 @@
 
 #include <QString>
 #include <QStringList>
+#include <QObject>
+#include <QQueue>
+#include <functional>
+
+class QLocalSocket;
+class QTimer;
 
 namespace face_unlock_gui {
+
+class DaemonClient final : public QObject {
+public:
+  using Callback = std::function<void(const QString&)>;
+  explicit DaemonClient(QObject* parent = nullptr, QString socketPath = {},
+                        int timeoutMs = 5000);
+  bool request(const QString& operation, Callback callback);
+
+private:
+  struct Request { QString operation; Callback callback; };
+  void startNext();
+  void readResponse();
+  void finish(const QString& response);
+  void fail(const QString& reason);
+  QString socketPath_;
+  int timeoutMs_;
+  QQueue<Request> pending_;
+  Request active_;
+  QLocalSocket* socket_ = nullptr;
+  QTimer* deadline_ = nullptr;
+  QByteArray response_;
+};
 
 struct EnrollmentSnapshot {
   bool parsed = false;

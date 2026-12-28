@@ -20,6 +20,13 @@ target_link_libraries(face-unlock-enroll PRIVATE
 )
 
 if(BUILD_TESTING)
+  add_executable(face-unlock-gui-client-selftest
+    src/daemon_client_selftest.cpp src/daemon_client.cpp)
+  target_link_libraries(face-unlock-gui-client-selftest PRIVATE Qt6::Network)
+  target_compile_options(face-unlock-gui-client-selftest PRIVATE
+    -Wall -Wextra -Wpedantic -UNDEBUG)
+  add_test(NAME gui_async_client COMMAND face-unlock-gui-client-selftest)
+  set_tests_properties(gui_async_client PROPERTIES TIMEOUT 10)
   add_test(
     NAME gui_enrollment_json
     COMMAND $<TARGET_FILE:face-unlock-enroll>
