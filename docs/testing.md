@@ -1,5 +1,11 @@
 # Testing
 
+Beta 2 adds camera-free regression tests for late inference/expired leases,
+PAM account resolution and fragmented/invalid responses, asynchronous GUI IPC
+with a responsive event loop, and configuration upgrades/backup preservation.
+Run `ctest --test-dir build-gui --output-on-failure` for the complete suite.
+See [beta delivery](beta-delivery.md) for live hardware acceptance work.
+
 This document describes the current test setup.
 
 ## Current automated tests

@@ -6,6 +6,23 @@ This project follows a lightweight changelog format inspired by Keep a Changelog
 
 ## Unreleased
 
+## v0.2.0-beta.2 - 2026-12-28
+
+### Release delivery
+
+- Pinned one-command Ubuntu installer with release checksums and package identity checks.
+- Installed-package smoke tests before release publication; declared setup dependencies.
+- Read-only diagnostics, async GUI transport, coalesced capture requests, live auth test.
+- Configuration backups, camera/setting preservation, native OpenCV model selection,
+  service restart on upgrade, and rollback when live validation is interrupted.
+- Four-thread OpenCV default and one-time model warm-up before serving requests.
+- PAM checks the daemon UID, uses reentrant account lookup, rejects environment
+  UID overrides and accepts only a complete native match with camera release.
+- Late inference and expired leases cannot succeed; additional auth, PAM transport,
+  async GUI and setup-upgrade regression coverage.
+- Hyprlock documentation corrected for current automatic PAM behavior; guarded
+  apply requires 0.9.8+ for upstream session-lock startup fixes.
+
 ### Added
 
 - Bounded CPU authentication controller using encrypted multi-pose profiles,

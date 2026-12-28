@@ -61,6 +61,10 @@ real biometric authentication.
 
 ## Build, CI, packaging, and releases
 
+Current beta: [release notes](releases/v0.2.0-beta.2.md),
+[feature delivery checklist](beta-delivery.md), and
+[local component benchmarks](benchmarks/beta2-local.md).
+
 | Topic | Document |
 |---|---|
 | Build performance | [Fast builds](fast-builds.md) |

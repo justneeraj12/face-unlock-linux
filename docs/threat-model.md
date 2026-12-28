@@ -47,8 +47,13 @@ Mitigations:
 - socket path under `/run/user/$UID`
 - strict socket permissions
 - daemon verifies peer credentials
-- PAM verifies expected path
-- future: daemon identity verification or systemd socket activation
+- PAM verifies expected path and the connected peer UID
+- PAM resolves the intended account without environment overrides
+
+This is still a per-user daemon. Another process already running as that same
+user can replace its files or socket. UID checks do not establish executable
+identity. This beta therefore does not claim to protect against same-account
+code execution or provide a reviewed privilege-elevation factor.
 
 ## Unauthorized peer
 

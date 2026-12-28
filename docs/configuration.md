@@ -14,6 +14,7 @@ Example:
 
     {
       "camera_index": 0,
+      "cpu_threads": 4,
       "detector_backend": "noop",
       "detector_model_path": "",
       "recognizer_model_path": "",
@@ -102,6 +103,18 @@ Behavior:
 - password fallback, daemon restart, or the 30-second cooldown resets it
 
 Password fallback remains available throughout.
+
+## CPU budget
+
+`cpu_threads` defaults to four and accepts 1–8. The daemon caps this at the
+available CPU count and warms YuNet/SFace on synthetic inputs before opening its
+socket. `face-unlockd --opencv-version` reports the native runtime version so
+setup selects the correct model even when Python OpenCV is absent or different.
+
+Setup preserves the selected camera, CPU budget, stricter threshold, and unknown
+settings. It creates a private configuration backup, uses unique atomic writes,
+and resets the request policy to the tested beta limits. Run
+`face-unlock-setup --camera 1` to explicitly select a different camera.
 
 ## Native authentication fields
 

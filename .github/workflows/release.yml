@@ -70,6 +70,15 @@ jobs:
           dpkg-deb -I "$package_file"
           dpkg-deb -c "$package_file" | sed -n '1,160p'
 
+      - name: Installed package smoke test
+        run: |
+          sudo apt-get install -y ./artifacts/*.deb
+          test "$(face-unlockd --version)" = "${GITHUB_REF_NAME#v}"
+          face-unlockd --opencv-version
+          face-unlock-setup --dry-run
+          QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= QT_STYLE_OVERRIDE=Fusion \
+            face-unlock-enroll --self-test-scanner
+
       - name: Upload platform package
         uses: actions/upload-artifact@v4
         with:
@@ -99,9 +108,15 @@ jobs:
             dpkg-deb -f "$package_file" Package Version Architecture Depends
           done
 
+      - name: Generate release checksums
+        working-directory: artifacts
+        run: sha256sum *.deb > SHA256SUMS
+
       - name: Create or update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
-          files: artifacts/*.deb
+          files: |
+            artifacts/*.deb
+            artifacts/SHA256SUMS
           body_path: docs/releases/${{ github.ref_name }}.md

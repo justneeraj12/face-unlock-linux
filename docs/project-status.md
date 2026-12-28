@@ -1,7 +1,7 @@
 # Project Status
 
-The latest published release is v0.2.0-beta.1. Current development source adds
-bounded CPU authentication and interactive setup, but it is not yet
+The current release is v0.2.0-beta.2, with bounded CPU authentication and
+interactive setup. It is not yet
 production-ready biometric authentication.
 
 ## Current focus
@@ -23,7 +23,8 @@ pipeline:
 - default configuration remains disabled until setup passes a live check
 
 The next release gates are on-device positive/negative testing, threshold
-calibration, presentation-attack evaluation, and Hyprlock-native autostart.
+calibration, presentation-attack evaluation, and native lock-surface visuals.
+See the complete [feature delivery checklist](beta-delivery.md).
 
 ## Implemented
 
@@ -73,7 +74,9 @@ calibration, presentation-attack evaluation, and Hyprlock-native autostart.
 
 - minimal C PAM socket client
 - one monotonic four-second connect/write/read deadline with partial-I/O handling
-- success only on explicit daemon auth success
+- server UID validation, reentrant account lookup and no environment UID override
+- complete flat response validation; only native match plus camera release succeeds
+- late inference and ended camera leases fail closed
 - fail-closed missing socket, timeout, and error behavior
 - heavy dependency audit
 - fake PAM test flow
@@ -86,11 +89,15 @@ calibration, presentation-attack evaluation, and Hyprlock-native autostart.
 - libsodium encryption scaffold
 - development key and placeholder template tools
 - decryptability metadata without plaintext output
-- Qt6 consent-gated enrollment controls, automatic sampling, pose guidance, and quality feedback
+- Qt6 consent-gated enrollment controls, asynchronous bounded IPC, automatic sampling,
+  pose guidance, quality feedback, and an explicit live authentication test
 - adaptive 20 FPS pin-field scanner that stops its timer while idle or hidden
 - separately confirmed encrypted commit and complete local profile/key Forget Me flow
 - GUI-inclusive CPack Debian packages, desktop launcher, and systemd user service assets
 - interactive `face-unlock-setup` orchestration with rollback-on-validation-failure
+- pinned one-command Ubuntu installer, release checksums and package-install CI
+- preserved camera/custom settings, configuration backup, interruption rollback
+- read-only `face-unlock-doctor` diagnostics
 
 ## Not implemented
 
@@ -98,7 +105,7 @@ calibration, presentation-attack evaluation, and Hyprlock-native autostart.
 - liveness or presentation-attack defense
 - production key management
 - production sudo authentication
-- automatic Hyprlock submission, status/illumination rendering, or actual unlock integration
+- Hyprlock-native scanner/illumination rendering and password-typing cancellation
 - display-manager integration
 - automatic, production-safe PAM configuration
 
@@ -164,7 +171,7 @@ Not safe as a daily authentication replacement:
 - enabling development auth as a real factor
 - treating RGB face detection as liveness
 - manually editing production PAM files
-- enabling login or lock-screen integration
+- treating opt-in beta lock-screen integration as a reviewed production factor
 - relying on ordinary RGB matching as spoof-resistant liveness
 
 See the [roadmap](../ROADMAP.md) for the remaining implementation gates.

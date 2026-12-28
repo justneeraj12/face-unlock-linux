@@ -6,12 +6,8 @@ project(face-unlock-linux
   LANGUAGES C CXX
 )
 
-set(FACE_UNLOCK_VERSION_LABEL "0.2.0-beta.1" CACHE STRING
-  "User-visible face-unlock-linux version"
-)
-set(FACE_UNLOCK_DEBIAN_VERSION "0.2.0~beta1" CACHE STRING
-  "Debian package version; tilde keeps beta below the final release"
-)
+set(FACE_UNLOCK_VERSION_LABEL "0.2.0-beta.2")
+set(FACE_UNLOCK_DEBIAN_VERSION "0.2.0~beta2")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,6 +15,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(GNUInstallDirs)
 include(CTest)
+
+if(BUILD_TESTING)
+  add_test(NAME setup_config COMMAND python3 ${CMAKE_SOURCE_DIR}/scripts/test-setup.py)
+  set_tests_properties(setup_config PROPERTIES TIMEOUT 15)
+endif()
 
 option(WITH_TORCH "Build daemon with optional LibTorch/TorchScript support" OFF)
 option(BUILD_GUI "Build optional Qt enrollment GUI" OFF)
@@ -42,6 +43,8 @@ install(DIRECTORY
   docs/
   DESTINATION ${CMAKE_INSTALL_DOCDIR}/docs
   FILES_MATCHING PATTERN "*.md"
+  PATTERN "*.png"
+  PATTERN "*.svg"
 )
 
 install(FILES
@@ -60,6 +63,7 @@ install(DIRECTORY
   FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
   FILES_MATCHING
   PATTERN "*.sh"
+  PATTERN "*.py"
   PATTERN "__pycache__" EXCLUDE
 )
 
@@ -68,6 +72,10 @@ install(PROGRAMS
   DESTINATION ${CMAKE_INSTALL_BINDIR}
   RENAME face-unlock-setup
 )
+
+install(PROGRAMS scripts/face-unlock-doctor.py
+  DESTINATION ${CMAKE_INSTALL_BINDIR}
+  RENAME face-unlock-doctor)
 
 install(DIRECTORY
   packaging/systemd/
@@ -92,6 +100,7 @@ set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 # Resolve exact runtime ABI packages from the binaries built on each Ubuntu
 # release. Hard-coding OpenCV SONAME package names breaks cross-LTS packages.
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "ca-certificates, curl, python3, systemd, dbus-user-session")
 
 set(CPACK_DEBIAN_PACKAGE_DESCRIPTION
 "Experimental face unlock daemon and minimal PAM IPC bridge.

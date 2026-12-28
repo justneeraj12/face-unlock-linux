@@ -60,7 +60,7 @@ fi
 sudo install -m 0644 "$module_src" "$module_dst"
 
 sudo tee "$service_path" >/dev/null <<'PAM_EOF'
-auth sufficient pam_face_unlock.so timeout_ms=1000 debug
+auth sufficient pam_face_unlock.so timeout_ms=4000 debug
 auth required pam_unix.so
 account required pam_unix.so
 PAM_EOF
@@ -78,9 +78,8 @@ echo "Test fail-closed behavior:"
 echo "  ./build/daemon/face-unlockd --camera 0 --daemon"
 echo "  pamtester face-unlock-test \"\$USER\" authenticate"
 echo
-echo "Test dev-only success:"
-echo "  FACE_UNLOCK_DEV_ALLOW=1 ./build/daemon/face-unlockd --camera 0 --daemon"
-echo "  pamtester face-unlock-test \"\$USER\" authenticate"
+echo "PAM accepts only a native match with the camera released."
+echo "FACE_UNLOCK_DEV_ALLOW responses are intentionally rejected by PAM."
 echo
 echo "Rollback:"
 echo "  ./scripts/remove-fake-pam-test.sh"

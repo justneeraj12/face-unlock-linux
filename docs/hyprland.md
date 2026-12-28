@@ -11,7 +11,7 @@ The compatibility baseline currently exercised locally is:
 - Ubuntu 26.04.1 LTS, x86_64
 - Linux 7.0
 - Hyprland 0.53.3
-- Hyprlock 0.9.2
+- Hyprlock 0.9.6 installed locally; guarded automatic PAM setup requires 0.9.8+
 - OpenCV 4.10
 - GCC 15 and CMake 4.2
 
@@ -33,12 +33,21 @@ A failed face request therefore continues to the existing password stack. The
 setup command offers this guarded change only after a live match; it still
 prints the exact diff and requires typed confirmations.
 
-Hyprlock 0.9 normally submits PAM authentication after user input and Enter.
-Adding a PAM module does not create Android-style automatic background unlock.
-Automatic face attempts, live status, and screen illumination require a small
-reviewed Hyprlock-native integration or an accepted upstream interface. Killing
-the locker, injecting input, or treating process exit as authentication are
-explicitly rejected designs.
+Hyprlock's PAM behavior changed after the original 0.9.2 integration notes.
+In [0.9.8's PAM implementation](https://github.com/hyprwm/hyprlock/blob/v0.9.8/src/auth/Pam.cpp),
+authentication starts immediately unless native fingerprint authentication is
+enabled, which defers PAM until input. The
+[0.9.8 core](https://github.com/hyprwm/hyprlock/blob/v0.9.8/src/core/hyprlock.cpp)
+initializes authentication after acquiring the session lock. Guarded setup
+requires 0.9.8+ to include these startup fixes. With `auth:pam:enabled = true`,
+`auth:pam:module = hyprlock`, and native fingerprint auth off, a face request can
+therefore run on lock appearance. A failed bounded request falls through to the
+existing password stack. Live verification is still required on the actual
+locker configuration; source inspection is not a substitute for it.
+
+Live scan rendering, password-typing cancellation, and screen illumination need
+a separate native integration. Killing the locker or injecting unlock signals
+is never part of this setup.
 
 The beta enrollment GUI now contains the intended visual language for a future
 lock surface: a dot-matrix profile that grows from a plane into a depth-shaped

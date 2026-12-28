@@ -9,7 +9,10 @@ This directory contains the minimal PAM module.
 - sends an auth request
 - uses one monotonic deadline across connect, request, and response I/O
 - handles partial socket writes and reads
-- returns PAM_SUCCESS only when daemon returns status ok for op auth
+- verifies that the connected daemon belongs to the resolved UID
+- uses reentrant user lookup and ignores FACE_UNLOCK_UID
+- accepts a complete native matched auth response only with camera_released=true
+- rejects development-only success, malformed responses and duplicate decision fields
 - returns PAM_AUTH_ERR on timeout, missing socket, failed connection, or fail response
 - does not link OpenCV
 - does not link LibTorch
@@ -40,7 +43,8 @@ The PAM module must not link to:
 
 During early development, the PAM module must only be tested with a fake PAM service.
 
-Do not modify sudo, GDM, SDDM, LightDM, or lock-screen PAM files yet.
+Hyprlock beta integration uses the guarded apply script after live validation;
+sudo and display-manager integration remain development-only.
 
 ## Build
 

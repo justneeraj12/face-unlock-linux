@@ -12,7 +12,7 @@ The fake PAM service test verifies:
 - the daemon returns a response
 - default auth fails closed
 - password fallback still works
-- development-only auth can satisfy PAM when explicitly enabled
+- development-only responses cannot satisfy PAM
 
 This test uses a dedicated fake PAM service:
 
@@ -76,7 +76,7 @@ Verify:
 Create the fake service:
 
     sudo tee /etc/pam.d/face-unlock-test >/dev/null <<'PAM_EOF'
-    auth sufficient pam_face_unlock.so timeout_ms=1000 debug
+    auth sufficient pam_face_unlock.so timeout_ms=4000 debug
     auth required pam_unix.so
     account required pam_unix.so
     PAM_EOF
@@ -87,7 +87,7 @@ Verify:
 
 Expected content:
 
-    auth sufficient pam_face_unlock.so timeout_ms=1000 debug
+    auth sufficient pam_face_unlock.so timeout_ms=4000 debug
     auth required pam_unix.so
     account required pam_unix.so
 
@@ -115,7 +115,7 @@ Expected behavior:
 
 This confirms the module fails closed and password fallback still works.
 
-## Test 2: Development-only auth success
+## Test 2: Development-only auth is rejected
 
 Stop the daemon with Ctrl+C.
 
@@ -135,9 +135,10 @@ Expected behavior:
 
 - pam_face_unlock.so sends an auth request to the daemon
 - daemon returns status ok for op auth if camera is ready
-- pamtester succeeds without requiring password
+- PAM rejects this development response and continues to password fallback
 
-This confirms the IPC path can satisfy PAM when explicitly enabled for development.
+PAM accepts only a complete native `matched` response with
+`camera_released:true`. Camera readiness alone is never sufficient.
 
 ## Debug logs
 
@@ -163,7 +164,8 @@ Verify rollback:
 
 ## Current limitations
 
-This is not real biometric authentication yet.
+Native matching is implemented, but calibrated thresholds and presentation-attack
+protection remain unfinished. Use the GUI/setup for an explicit live native test.
 
 The development-only auth path is controlled by:
 
@@ -171,7 +173,7 @@ The development-only auth path is controlled by:
 
 This must never be used as real authentication.
 
-Production auth must remain fail-closed until real enrollment, encrypted templates, matching, retry limits, and liveness checks are implemented.
+Development responses are rejected by PAM even when this flag is set.
 
 ## Helper scripts
 

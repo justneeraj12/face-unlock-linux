@@ -100,7 +100,7 @@ auth_output="$(
     "$script_dir/test-socket-client.sh" auth 2>&1 || true
 )"
 echo "$auth_output"
-if ! grep -Fq '"status":"ok"' <<<"$auth_output"; then
+if ! python3 -c 'import json,sys; r=json.load(sys.stdin); sys.exit(0 if r.get("status")=="ok" and r.get("op")=="auth" and r.get("reason")=="matched" and r.get("camera_released") is True else 1)' <<<"$auth_output"; then
   echo "ERROR: daemon did not return explicit auth success."
   echo "Refusing to modify Hyprlock PAM while biometric authentication is disabled."
   exit 1
@@ -117,8 +117,19 @@ if ! grep -Eq '^[[:space:]]*auth[[:space:]]+(include|substack|.*pam_unix\.so)' \
   exit 1
 fi
 
-echo "WARNING: Hyprlock 0.9 normally invokes PAM after input/Enter."
-echo "This change does not add automatic background submission or illumination."
+if ! command -v hyprlock >/dev/null; then
+  echo "ERROR: Hyprlock is not installed."
+  exit 1
+fi
+hyprlock_version="$(hyprlock --version 2>/dev/null | sed -nE 's/.*v([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')"
+if [[ ! "$hyprlock_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    ! dpkg --compare-versions "$hyprlock_version" ge 0.9.8; then
+  echo "ERROR: guarded automatic PAM setup requires Hyprlock 0.9.8 or newer."
+  echo "Earlier releases lack session-lock startup fixes. Installed: ${hyprlock_version:-unknown}"
+  exit 1
+fi
+echo "Hyprlock starts PAM automatically when native fingerprint auth is disabled."
+echo "This change does not add lock-surface animation or illumination."
 read -r -p "Type PASSWORD_FALLBACK_CONFIRMED: " fallback_answer
 if [[ "$fallback_answer" != "PASSWORD_FALLBACK_CONFIRMED" ]]; then
   echo "Aborted."

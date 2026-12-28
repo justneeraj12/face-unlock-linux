@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/justneeraj12/face-unlock-linux?include_prereleases)](https://github.com/justneeraj12/face-unlock-linux/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Ubuntu%2024.04%20%7C%2026.04-orange.svg)](docs/development-setup.md)
-[![Status](https://img.shields.io/badge/status-v0.2.0--beta.1-yellow.svg)](docs/project-status.md)
+[![Status](https://img.shields.io/badge/status-v0.2.0--beta.2-yellow.svg)](docs/project-status.md)
 
 CPU-first, local-only face recognition infrastructure for Linux.
 
@@ -13,10 +13,9 @@ with a guided head-turn flow, and use without depending on CUDA, discrete GPU
 drivers, or cloud services. Intel and AMD laptop CPUs are the primary runtime
 target.
 
-> This repository is still a development prototype. Bounded biometric matching
-> is implemented on the development branch, but liveness protection, calibrated
-> accuracy, and production PAM integration are not finished. It
-> must not be used as the only authentication method.
+> Developer beta. Native face matching works, but RGB photos/video can spoof a
+> system without presentation-attack protection. This beta has no such protection
+> and its thresholds are not population-calibrated. Keep password fallback.
 
 ![Nocturne face-field enrollment scanner](docs/assets/scanner-beta.png)
 
@@ -28,10 +27,26 @@ and no required GPU API. Set `FACE_UNLOCK_REDUCE_MOTION=1` to disable motion.
 
 ## Developer beta
 
-`v0.2.0-beta.1` is intended for developers and hardware testers. It provides a
-working CPU enrollment pipeline, encrypted profile commit, Qt enrollment app,
-diagnostics, and fail-closed PAM bridge. It does **not** enable face-auth
-success, automatic Hyprlock unlock, or liveness protection.
+`v0.2.0-beta.2` includes guided enrollment, encrypted profiles, bounded CPU face
+verification, the Nocturne scanner, and a responsive Qt app. Authentication
+starts disabled. Setup requires a live match before offering a separate PAM
+review. Use Hyprlock 0.9.8+ for automatic PAM startup with its session-lock fixes;
+native fingerprint authentication must be disabled for immediate PAM startup.
+
+From your Ubuntu 24.04 or 26.04 desktop terminal (Intel/AMD x86_64):
+
+```bash
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/justneeraj12/face-unlock-linux/v0.2.0-beta.2/install.sh | bash
+```
+
+The [installer](install.sh) selects the matching Ubuntu package, checks the
+release checksum, asks before installing, and opens interactive setup. To
+inspect it first, download it and run `bash install.sh --dry-run`.
+
+Setup preserves your selected camera and backs up configuration. For an
+external camera, run `face-unlock-setup --camera 1`. Diagnostics are available
+with `face-unlock-doctor`; the GUI's **Test face unlock** button makes a bounded
+camera attempt without changing PAM.
 
 Download the package matching the Ubuntu release from
 [GitHub Releases](https://github.com/justneeraj12/face-unlock-linux/releases),
@@ -43,7 +58,7 @@ inspect it, then install it:
 The package installs `face-unlockd`, `face-unlock-enroll`, the desktop launcher,
 the minimal PAM module, and development helpers. It does not download model
 weights, start a service, or modify PAM. Follow the
-[beta release notes](docs/releases/v0.2.0-beta.1.md) for the test flow.
+[beta release notes](docs/releases/v0.2.0-beta.2.md) for the test flow.
 
 ## Product direction
 
@@ -59,10 +74,10 @@ Enrollment does not fine-tune a neural network. Pretrained CPU models process
 many frames, reject poor or duplicate samples, and build a compact user profile
 from normalized embeddings.
 
-The project is being built in small, testable stages. Current source and the
-next package include an interactive one-command setup flow; it is deliberately
-not an unattended production installer because enrollment and PAM opt-in need
-human confirmation.
+The installer opens guided enrollment and live validation. A separate review
+shows the exact Hyprlock PAM diff, backup, and rollback before applying it.
+See the [feature delivery checklist](docs/beta-delivery.md) for every requested
+feature and its current boundary.
 
 ## Project map
 
@@ -116,13 +131,14 @@ mindmap
 | Templates | libsodium-encrypted native profiles; development key tooling only |
 | GUI | Qt6 enrollment client with a low-cost dot-matrix scanner, guided poses, quality feedback, commit, and Forget Me |
 | Authentication | fail-closed; two matching frames, three-candidate limit, 2.8 s deadline, camera release before success |
-| Lock screen | guarded Hyprlock PAM integration after live validation; automatic lock-appearance unlock pending upstream/native work |
+| Lock screen | guarded Hyprlock PAM integration; automatic PAM startup on 0.9.8+ with native fingerprint auth off; live session testing still required |
+| Lock-screen visuals / low light | enrollment scanner ships; native lock-surface rendering and illumination remain unfinished |
 | Liveness | not implemented |
-| Packaging | GUI-inclusive Ubuntu 24.04/26.04 developer-beta packages |
+| Packaging | GUI-inclusive Ubuntu 24.04/26.04 packages, checksums, one-command installer, upgrade-aware setup |
 
 The Qt enrollment flow is connected to the daemon and profiles must pass an
 independent held-out check before commit. The current phase is calibration,
-benchmarking, and live-preview design. See [project status](docs/project-status.md)
+hardware validation, and native lock-surface integration. See [project status](docs/project-status.md)
 and the [roadmap](ROADMAP.md).
 
 ## Delivery path
@@ -142,8 +158,9 @@ flowchart LR
 
     class Foundation complete
     class Runtime complete
-    class Enrollment active
-    class Hardening,Packaging,Integration,Stable planned
+    class Enrollment complete
+    class Hardening,Packaging,Integration active
+    class Stable planned
 ```
 
 Green is implemented foundation, yellow is active work, and gray is planned.
@@ -245,6 +262,13 @@ accuracy, liveness, thermal behavior, or end-to-end authentication.
 Run the benchmark locally:
 
     python3 python/benchmark_cpu_models.py --iterations 100
+
+The daemon caps OpenCV at four CPU threads by default (configurable 1–8) and
+warms the inference graphs before exposing its socket. A December 2026 local
+100-iteration synthetic SFace run measured 8.45 ms p50 / 12.95 ms p95 with four
+threads. Scanner rendering averaged 2.08 ms at 960×540 over 300 frames, capped
+at 20 FPS when active. These are component measurements, not unlock latency;
+see the [benchmark record](docs/benchmarks/beta2-local.md).
 
 Measure cold camera access without saving frames:
 

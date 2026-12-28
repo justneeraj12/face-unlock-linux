@@ -66,6 +66,6 @@ echo "  sudo cp $hyprlock_pam $backup_path"
 echo "Rollback:"
 echo "  ./scripts/rollback-hyprlock-pam.sh $backup_path"
 echo
-echo "Important: Hyprlock 0.9 submits PAM after user input/Enter."
-echo "This PAM integration alone does not provide automatic face unlock."
+echo "Hyprlock 0.9.8+ starts PAM automatically when native fingerprint auth is disabled."
+echo "Guarded apply requires 0.9.8+ for session-lock startup fixes."
 echo "This script made no changes."

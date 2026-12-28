@@ -98,7 +98,9 @@ A same-user client can query:
 
 The response exposes protocol version 1 and the policy constants. It reports:
 
-    "implementation_status":"pam_ready_native_autostart_pending"
+    "implementation_status":"pam_ready"
+    "lockscreen_rendering":false
+    "illumination_implemented":false
 
 This operation is read-only. It cannot illuminate the screen or unlock a
 session.
@@ -124,6 +126,7 @@ cancel face processing immediately, and password or PIN fallback must remain
 available.
 
 The initial desktop target is an already-running Hyprland session protected by
-Hyprlock. Hyprlock 0.9 invokes PAM after input submission, so PAM configuration
-alone is not automatic face unlock. Display-manager or greetd login is a
+Hyprlock. Hyprlock 0.9.8+ can start PAM immediately when native fingerprint
+authentication is off; guarded setup requires this version's startup fixes.
+See [Hyprland integration](hyprland.md). Display-manager or greetd login is a
 separate integration with a different trust and process model.
