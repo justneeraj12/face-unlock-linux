@@ -36,6 +36,11 @@ find_executable() {
     printf '%s\n' "$source_candidate"
     return 0
   fi
+  # An older source install in ~/.local/bin may shadow the upgraded package.
+  if [[ -x "/usr/bin/$command_name" ]]; then
+    printf '/usr/bin/%s\n' "$command_name"
+    return 0
+  fi
   command -v "$command_name" 2>/dev/null || true
 }
 
