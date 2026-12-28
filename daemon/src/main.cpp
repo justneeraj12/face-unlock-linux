@@ -99,6 +99,7 @@ struct AppConfig {
   std::string path;
   int camera_index = 0;
   int max_auth_attempts = 3;
+  int cpu_threads = 4;
   std::string detector_backend = "noop";
   std::string detector_model_path;
   std::string recognizer_model_path;
@@ -588,6 +589,10 @@ AppConfig load_app_config() {
 
   config.loaded = true;
 
+  const auto cpu_threads = extract_int_config_value(content, "cpu_threads");
+  if (cpu_threads && *cpu_threads >= 1 && *cpu_threads <= 8)
+    config.cpu_threads = *cpu_threads;
+
   const std::optional<int> camera_index =
     extract_int_config_value(content, "camera_index");
 
@@ -674,6 +679,7 @@ void print_usage(const char* program_name) {
   std::cout << "  --detector-model PATH  YuNet ONNX model path\n";
   std::cout << "  --recognizer-model PATH  SFace ONNX model path for enrollment\n";
   std::cout << "  --version            Show the program version\n";
+  std::cout << "  --opencv-version     Show the linked OpenCV build version\n";
   std::cout << "  --help, -h           Show this help text\n";
 }
 
@@ -710,6 +716,9 @@ Options parse_options(int argc, char** argv) {
       options.recognizer_model_path = argv[i + 1];
       options.recognizer_model_path_set = true;
       ++i;
+    } else if (arg == "--opencv-version") {
+      std::cout << CV_VERSION << '\n';
+      std::exit(0);
     } else if (arg == "--version") {
       std::cout << FACE_UNLOCK_VERSION << '\n';
       std::exit(0);
@@ -1399,7 +1408,8 @@ std::string build_response_for_request(
       + std::to_string(AuthState::cooldown_ms)
       + ",\"authentication_enabled\":"
       + std::string(authentication_enabled ? "true" : "false")
-      + ",\"implementation_status\":\"pam_ready_native_autostart_pending\""
+      + ",\"implementation_status\":\"pam_ready\""
+      + ",\"lockscreen_rendering\":false,\"illumination_implemented\":false"
       + "}\n";
   }
 
@@ -1859,6 +1869,7 @@ int main(int argc, char** argv) {
 
   const Options options = parse_options(argc, argv);
   const AppConfig config = load_app_config();
+  cv::setNumThreads(std::min(config.cpu_threads, std::max(1, cv::getNumberOfCPUs())));
   const int camera_index =
     options.camera_index_set ? options.camera_index : config.camera_index;
   const std::string detector_backend =
@@ -1877,6 +1888,10 @@ int main(int argc, char** argv) {
       detector_backend,
       detector_model_path
     );
+    if (detector_backend == "yunet") {
+      // Build the DNN execution graph before a user waits at the camera.
+      (void)detector->detect(cv::Mat::zeros(480, 640, CV_8UC3));
+    }
   } catch (const std::exception& e) {
     std::cerr << "detector_backend_error: " << e.what() << '\n';
     std::cerr << "supported_detector_backends:";
@@ -1898,6 +1913,7 @@ int main(int argc, char** argv) {
       embedder = std::make_unique<face_unlock::SFaceEmbedder>(
         recognizer_model_path
       );
+      (void)embedder->embed_aligned(cv::Mat::zeros(112, 112, CV_8UC3));
     } catch (const std::exception& error) {
       std::cerr << "recognizer_model_error: " << error.what() << '\n';
       return 7;
@@ -1917,6 +1933,7 @@ int main(int argc, char** argv) {
 
   std::cout << "face-unlockd prototype" << '\n';
   std::cout << "version: " << FACE_UNLOCK_VERSION << '\n';
+  std::cout << "opencv_threads: " << cv::getNumThreads() << '\n';
   std::cout << "uid: " << uid << '\n';
   std::cout << "runtime_dir: " << runtime_dir << '\n';
   std::cout << "planned_socket: " << socket_path << '\n';

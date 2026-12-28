@@ -41,3 +41,12 @@ endif()
 install(TARGETS pam_face_unlock
   LIBRARY DESTINATION ${FACE_UNLOCK_PAM_MODULE_DIR}
 )
+
+if(BUILD_TESTING)
+  add_executable(face-unlock-pam-selftest pam_client_selftest.c)
+  target_include_directories(face-unlock-pam-selftest PRIVATE ${PAM_INCLUDE_DIR})
+  target_link_libraries(face-unlock-pam-selftest PRIVATE ${PAM_LIBRARY})
+  target_compile_options(face-unlock-pam-selftest PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+  add_test(NAME pam_client COMMAND face-unlock-pam-selftest)
+  set_tests_properties(pam_client PROPERTIES TIMEOUT 10)
+endif()

@@ -74,8 +74,8 @@ public:
 
 class TestEmbedder final : public face_unlock::FaceEmbedder {
 public:
-  explicit TestEmbedder(std::vector<float> values)
-      : values_(std::move(values)) {}
+  explicit TestEmbedder(std::vector<float> values, int delay_ms = 0)
+      : values_(std::move(values)), delay_ms_(delay_ms) {}
 
   std::string model_id() const override { return "test-model"; }
 
@@ -83,11 +83,13 @@ public:
     const cv::Mat&,
     const face_unlock::DetectionBox&
   ) override {
+    std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms_));
     return face_unlock::FaceEmbedding{"test-model", values_};
   }
 
 private:
   std::vector<float> values_;
+  int delay_ms_;
 };
 
 face_unlock::FaceProfile test_profile() {
@@ -186,6 +188,35 @@ int main() {
             "non-matching profile did not fail at the candidate limit");
     require(failure.camera_released && failure_stats->closes == 1,
             "camera was not closed after authentication failure");
+
+    auto slow_stats = std::make_shared<CameraStats>();
+    face_unlock::CameraLeaseManager slow_camera(
+      0, camera_policy(), camera_factory(slow_stats)
+    );
+    TestEmbedder slow_embedder({1.0F, 0.0F}, 550);
+    auto slow_policy = auth_policy();
+    slow_policy.required_matches = 1;
+    face_unlock::AuthenticationController slow_controller(
+      &slow_camera, &detector, &slow_embedder,
+      []() { return test_profile(); }, slow_policy
+    );
+    const auto slow = slow_controller.authenticate();
+    require(!slow.authenticated && slow.reason == "authentication_timeout" &&
+            slow.camera_released && slow_stats->closes == 1,
+            "overdue inference authenticated or left the camera open");
+
+    TestEmbedder ended_embedder({1.0F, 0.0F}, 180);
+    auto ended_policy = auth_policy();
+    ended_policy.required_matches = 1;
+    ended_policy.capture_window_ms = 100;
+    face_unlock::AuthenticationController ended_controller(
+      &slow_camera, &detector, &ended_embedder,
+      []() { return test_profile(); }, ended_policy
+    );
+    const auto ended = ended_controller.authenticate();
+    require(!ended.authenticated && ended.reason == "camera_lease_ended" &&
+            ended.camera_released,
+            "inference authenticated after its camera lease ended");
 
     auto load_stats = std::make_shared<CameraStats>();
     face_unlock::CameraLeaseManager load_camera(

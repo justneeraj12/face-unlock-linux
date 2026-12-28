@@ -45,49 +45,42 @@ static int option_timeout_ms(int argc, const char **argv) {
   return timeout_ms;
 }
 
-static uid_t resolve_target_uid(pam_handle_t *pamh, int debug) {
-  const char *env_uid = getenv("FACE_UNLOCK_UID");
-
-  if (env_uid != NULL && env_uid[0] != '\0') {
-    uid_t uid = (uid_t)strtoul(env_uid, NULL, 10);
-
-    if (debug) {
-      pam_syslog(pamh, LOG_DEBUG, "face_unlock: FACE_UNLOCK_UID=%lu",
-                 (unsigned long)uid);
-    }
-
-    return uid;
-  }
-
+static int resolve_target_uid(pam_handle_t *pamh, int debug, uid_t *uid) {
   const char *pam_ruser = NULL;
   const char *pam_user = NULL;
+  const char *service = NULL;
 
   pam_get_item(pamh, PAM_RUSER, (const void **)&pam_ruser);
-  pam_get_user(pamh, &pam_user, NULL);
-
-  const char *candidate = NULL;
-
-  if (pam_ruser != NULL && pam_ruser[0] != '\0') {
-    candidate = pam_ruser;
-  } else if (pam_user != NULL && pam_user[0] != '\0') {
-    candidate = pam_user;
+  pam_get_item(pamh, PAM_SERVICE, (const void **)&service);
+  if (pam_get_user(pamh, &pam_user, NULL) != PAM_SUCCESS ||
+      pam_user == NULL || pam_user[0] == '\0') {
+    return -1;
   }
-
-  if (candidate != NULL) {
-    struct passwd *pw = getpwnam(candidate);
-
-    if (pw != NULL) {
-      if (debug) {
-        pam_syslog(pamh, LOG_DEBUG,
-                   "face_unlock: resolved user=%s uid=%lu",
-                   candidate, (unsigned long)pw->pw_uid);
-      }
-
-      return pw->pw_uid;
-    }
+  // Only sudo authenticates the invoking user rather than PAM_USER (root).
+  const int is_sudo = service != NULL &&
+    (strcmp(service, "sudo") == 0 || strcmp(service, "sudo-i") == 0);
+  const char *candidate = is_sudo && pam_ruser != NULL && pam_ruser[0] != '\0'
+    ? pam_ruser : pam_user;
+  struct passwd entry;
+  struct passwd *resolved = NULL;
+  char buffer[16384];
+  if (getpwnam_r(candidate, &entry, buffer, sizeof(buffer), &resolved) != 0 ||
+      resolved == NULL) {
+    return -1;
   }
+  *uid = entry.pw_uid;
+  if (debug) {
+    pam_syslog(pamh, LOG_DEBUG, "face_unlock: resolved uid=%lu",
+               (unsigned long)*uid);
+  }
+  return 0;
+}
 
-  return getuid();
+static int verify_daemon_peer(int fd, uid_t target_uid) {
+  struct ucred peer;
+  socklen_t size = sizeof(peer);
+  return getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) == 0 &&
+    size == sizeof(peer) && peer.uid == target_uid;
 }
 
 static void build_socket_path(char *out, size_t out_size, uid_t uid) {
@@ -255,6 +248,71 @@ static int send_auth_request(
   return 0;
 }
 
+// The daemon's auth response is a compact, flat JSON object of ASCII scalars.
+// Accept only that wire format; never infer success from a substring or prefix.
+static int auth_response_succeeded(const char *response) {
+  const char *cursor = response;
+  unsigned int decision_fields = 0;
+  if (*cursor++ != '{') return 0;
+  for (;;) {
+    if (*cursor++ != '"') return 0;
+    const char *key = cursor;
+    while (*cursor && *cursor != '"') {
+      if (*cursor == '\\' || (unsigned char)*cursor < 0x20) return 0;
+      ++cursor;
+    }
+    const size_t key_size = (size_t)(cursor - key);
+    if (*cursor++ != '"' || *cursor++ != ':') return 0;
+    const char *value = cursor;
+    if (*cursor == '"') {
+      ++cursor;
+      while (*cursor && *cursor != '"') {
+        if (*cursor == '\\' || (unsigned char)*cursor < 0x20) return 0;
+        ++cursor;
+      }
+      if (*cursor++ != '"') return 0;
+    } else if (strncmp(cursor, "true", 4) == 0) cursor += 4;
+    else if (strncmp(cursor, "false", 5) == 0) cursor += 5;
+    else if (strncmp(cursor, "null", 4) == 0) cursor += 4;
+    else {
+      if (*cursor == '-') ++cursor;
+      if (*cursor == '0') ++cursor;
+      else {
+        if (*cursor < '1' || *cursor > '9') return 0;
+        while (*cursor >= '0' && *cursor <= '9') ++cursor;
+      }
+      if (*cursor == '.') {
+        ++cursor;
+        if (*cursor < '0' || *cursor > '9') return 0;
+        while (*cursor >= '0' && *cursor <= '9') ++cursor;
+      }
+      if (*cursor == 'e' || *cursor == 'E') {
+        ++cursor;
+        if (*cursor == '-' || *cursor == '+') ++cursor;
+        if (*cursor < '0' || *cursor > '9') return 0;
+        while (*cursor >= '0' && *cursor <= '9') ++cursor;
+      }
+    }
+    const size_t value_size = (size_t)(cursor - value);
+    static const char *keys[] = {"status", "op", "reason", "camera_released"};
+    static const char *values[] = {"\"ok\"", "\"auth\"", "\"matched\"", "true"};
+    for (unsigned int index = 0; index < 4; ++index) {
+      if (strlen(keys[index]) == key_size &&
+          memcmp(key, keys[index], key_size) == 0) {
+        const unsigned int bit = 1U << index;
+        if ((decision_fields & bit) || strlen(values[index]) != value_size ||
+            memcmp(value, values[index], value_size) != 0) return 0;
+        decision_fields |= bit;
+      }
+    }
+    if (*cursor == '}') {
+      ++cursor;
+      return decision_fields == 15 && strcmp(cursor, "\n") == 0;
+    }
+    if (*cursor++ != ',') return 0;
+  }
+}
+
 static int read_auth_response(
   pam_handle_t *pamh,
   int fd,
@@ -294,16 +352,15 @@ static int read_auth_response(
     pam_syslog(pamh, LOG_NOTICE, "face_unlock: response too large");
     return PAM_AUTH_ERR;
   }
+  if (memchr(response, '\0', offset) != NULL) return PAM_AUTH_ERR;
   response[offset] = '\0';
 
   if (debug) {
     pam_syslog(pamh, LOG_DEBUG,
-               "face_unlock: daemon response: %s", response);
+               "face_unlock: received %zu response bytes", offset);
   }
 
-  static const char success_prefix[] =
-    "{\"status\":\"ok\",\"op\":\"auth\",";
-  if (strncmp(response, success_prefix, sizeof(success_prefix) - 1) == 0) {
+  if (auth_response_succeeded(response)) {
     return PAM_SUCCESS;
   }
 
@@ -320,7 +377,10 @@ PAM_EXTERN int pam_sm_authenticate(
 
   const int debug = option_debug(argc, argv);
   const int timeout_ms = option_timeout_ms(argc, argv);
-  const uid_t target_uid = resolve_target_uid(pamh, debug);
+  uid_t target_uid;
+  if (resolve_target_uid(pamh, debug, &target_uid) != 0) {
+    return PAM_USER_UNKNOWN;
+  }
   const long long started_ms = monotonic_ms();
 
   if (started_ms < 0) {
@@ -341,6 +401,11 @@ PAM_EXTERN int pam_sm_authenticate(
   int fd = connect_socket_with_timeout(pamh, socket_path, deadline_ms);
 
   if (fd < 0) {
+    return PAM_AUTH_ERR;
+  }
+  if (!verify_daemon_peer(fd, target_uid)) {
+    pam_syslog(pamh, LOG_NOTICE, "face_unlock: daemon UID mismatch");
+    close(fd);
     return PAM_AUTH_ERR;
   }
 

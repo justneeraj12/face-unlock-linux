@@ -96,6 +96,9 @@ AuthenticationResult AuthenticationController::authenticate() {
   if (profile.model_id != embedder_->model_id()) {
     return finish("profile_model_mismatch", false);
   }
+  if (elapsed_ms(started, Clock::now()) >= policy_.total_timeout_ms) {
+    return finish("authentication_timeout", false);
+  }
 
   DiagnosticVerificationPipeline pipeline(
     *detector_,
@@ -141,6 +144,11 @@ AuthenticationResult AuthenticationController::authenticate() {
       close_camera("authentication_camera_failed");
       return finish(camera_status.release_reason, false);
     }
+    if (camera_status.state == CameraLeaseState::Idle ||
+        camera_status.state == CameraLeaseState::Stopping) {
+      close_camera("authentication_camera_lease_ended");
+      return finish(last_rejection, false);
+    }
 
     cv::Mat frame;
     unsigned long long frame_number = 0;
@@ -155,6 +163,17 @@ AuthenticationResult AuthenticationController::authenticate() {
     last_frame_number = frame_number;
 
     const DiagnosticVerificationResult candidate = pipeline.evaluate(frame);
+    // Inference cannot be interrupted, but an overdue result must never unlock.
+    if (elapsed_ms(started, Clock::now()) >= policy_.total_timeout_ms) {
+      last_rejection = "authentication_timeout";
+      break;
+    }
+    const CameraLeaseStatus evaluated_status = camera_->status();
+    if (evaluated_status.generation != lease.generation ||
+        evaluated_status.state != CameraLeaseState::Active) {
+      close_camera("authentication_camera_lease_ended");
+      return finish("camera_lease_ended", false);
+    }
     if (!candidate.score_available) {
       last_rejection = candidate.reason;
       continue;
@@ -172,6 +191,9 @@ AuthenticationResult AuthenticationController::authenticate() {
     if (result.matched_candidates >= policy_.required_matches) {
       if (!close_camera("authentication_succeeded")) {
         return finish("camera_release_timeout", false);
+      }
+      if (elapsed_ms(started, Clock::now()) >= policy_.total_timeout_ms) {
+        return finish("authentication_timeout", false);
       }
       return finish("matched", true);
     }

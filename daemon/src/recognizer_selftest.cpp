@@ -43,6 +43,7 @@ int main(int argc, char** argv) {
   std::string model_path;
   int iterations = 20;
   int warmup = 3;
+  int threads = 0;
 
   for (int index = 1; index < argc; ++index) {
     const std::string argument = argv[index];
@@ -52,11 +53,16 @@ int main(int argc, char** argv) {
       iterations = std::atoi(argv[++index]);
     } else if (argument == "--warmup" && index + 1 < argc) {
       warmup = std::atoi(argv[++index]);
+    } else if (argument == "--threads" && index + 1 < argc) {
+      threads = std::atoi(argv[++index]);
+      if (threads < 1 || threads > 32) return 2;
     } else {
       std::cerr << "unknown_argument: " << argument << '\n';
       return 2;
     }
   }
+  if (threads > 0) cv::setNumThreads(threads);
+  std::cout << "opencv_threads: " << cv::getNumThreads() << '\n';
 
   const face_unlock::FaceEmbedding unit_x{"test", {1.0F, 0.0F}};
   const face_unlock::FaceEmbedding unit_y{"test", {0.0F, 1.0F}};
