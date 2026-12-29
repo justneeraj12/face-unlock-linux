@@ -143,6 +143,7 @@ int main() {
       2000
     );
 
+    require(controller.capture(true).preview_rgb_base64.empty(), "preview available before enrollment consent");
     require(controller.start().ok, "enrollment start failed");
     require(wait_until([&camera]() {
       return camera.status().frame_available;
@@ -165,9 +166,13 @@ int main() {
       require(wait_until([&camera, observed_frames]() {
         return camera.status().frames_total > observed_frames;
       }), "fresh enrollment frame was not available");
-      const auto captured = controller.capture();
+      const auto captured = controller.capture(sample % 2 == 0);
       require(captured.ok && captured.sample_accepted,
               "qualified enrollment sample was rejected");
+      if (sample % 2 == 0) {
+        require(captured.preview_width == 100 && captured.preview_height == 100 &&
+                captured.preview_rgb_base64.size() == 40000, "bounded preview missing during enrollment");
+      } else require(captured.preview_rgb_base64.empty(), "preview sent without explicit preview request");
       observed_frames = camera.status().frames_total;
       if (sample < 9) {
         const auto repeated = controller.capture();
@@ -177,6 +182,7 @@ int main() {
       }
     }
     const auto ready = controller.status();
+    require(controller.capture(true).preview_rgb_base64.empty(), "preview available after camera closed");
     require(ready.enrollment.state == face_unlock::EnrollmentState::Ready &&
             ready.camera_released &&
             ready.enrollment.progress_percent == 100 &&
@@ -202,6 +208,7 @@ int main() {
             "enrollment cancellation did not clear state");
     require(!controller.commit().ok,
             "cancelled enrollment was committed");
+    require(controller.capture(true).preview_rgb_base64.empty(), "preview available after cancellation");
 
     face_unlock::CameraLeaseManager failed_camera(
       0,

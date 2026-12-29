@@ -9,6 +9,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QImage>
+#include <QPixmap>
+#include <QTransform>
 #include <QMessageBox>
 #include <QPointer>
 #include <QProgressBar>
@@ -18,8 +21,27 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <cmath>
 
 namespace face_unlock_gui {
+QImage decodeEnrollmentPreview(const QJsonObject& response) {
+  const auto state = response.value("enrollment_state").toString();
+  if (response.value("op").toString() != "enrollment_capture_preview" ||
+      (state != "collecting" && state != "validating") ||
+      response.value("camera_released").toBool(true) ||
+      response.value("preview_format").toString() != "rgb888") return {};
+  const double width = response.value("preview_width").toDouble(-1);
+  const double height = response.value("preview_height").toDouble(-1);
+  if (!std::isfinite(width) || !std::isfinite(height) || width < 1 || width > 160 ||
+      height < 1 || height > 120 || std::floor(width) != width || std::floor(height) != height) return {};
+  const int bytes = static_cast<int>(width * height * 3);
+  const auto encoded = response.value("preview_rgb_base64").toString().toLatin1();
+  if (encoded.size() != ((bytes + 2) / 3) * 4) return {};
+  const auto rgb = QByteArray::fromBase64(encoded, QByteArray::AbortOnBase64DecodingErrors);
+  if (rgb.size() != bytes || rgb.toBase64() != encoded) return {};
+  return QImage(reinterpret_cast<const uchar*>(rgb.constData()), static_cast<int>(width),
+    static_cast<int>(height), static_cast<int>(width) * 3, QImage::Format_RGB888).copy();
+}
 namespace {
 QLabel* label(const QString& name) {
   auto* value = new QLabel;
@@ -59,7 +81,7 @@ bool cancelledSuccessfully(const QString& response) {
 EnrollmentWindow::EnrollmentWindow(QString socketPath, QWidget* parent)
     : QWidget(parent), client_(new DaemonClient(this, std::move(socketPath))), captureTimer_(new QTimer(this)) {
   setWindowTitle(QStringLiteral("Face Unlock"));
-  resize(620, 660);
+  resize(620, 760);
   setMinimumSize(420, 480);
   setStyleSheet(QStringLiteral(
     "QWidget { background: #0f1513; color: #e1e8e3; font-size: 15px; }"
@@ -111,6 +133,12 @@ EnrollmentWindow::EnrollmentWindow(QString socketPath, QWidget* parent)
   title_ = label(QStringLiteral("title"));
   detail_ = label(QStringLiteral("detail"));
   feedback_ = label(QStringLiteral("feedback"));
+  preview_ = label(QStringLiteral("preview"));
+  preview_->setAlignment(Qt::AlignCenter);
+  preview_->setMinimumHeight(180);
+  preview_->setMaximumHeight(220);
+  preview_->setAccessibleName(QStringLiteral("Live mirrored camera preview"));
+  preview_->setStyleSheet(QStringLiteral("background: #17231c; border-radius: 12px; color: #a9beb1;"));
   consent_ = new QCheckBox(QStringLiteral("I agree to local face processing."));
   consent_->setObjectName(QStringLiteral("consent"));
   consent_->setAccessibleDescription(QStringLiteral("Required before the camera can open. See Privacy details for storage and limitations."));
@@ -122,6 +150,7 @@ EnrollmentWindow::EnrollmentWindow(QString socketPath, QWidget* parent)
   content->addWidget(step_);
   content->addWidget(title_);
   content->addWidget(detail_);
+  content->addWidget(preview_);
   content->addWidget(progress_);
   content->addWidget(feedback_);
   content->addWidget(consent_);
@@ -142,7 +171,7 @@ EnrollmentWindow::EnrollmentWindow(QString socketPath, QWidget* parent)
   captureTimer_->setInterval(300);
   connect(captureTimer_, &QTimer::timeout, this, [this]() {
     const unsigned generation = generation_;
-    client_->request(QStringLiteral("enrollment_capture"), [this, generation](const QString& response) {
+    client_->request(QStringLiteral("enrollment_capture_preview"), [this, generation](const QString& response) {
       if (generation == generation_ && !cancelling_) receiveEnrollment(response);
     });
   });
@@ -185,6 +214,9 @@ void EnrollmentWindow::setHeading(const QString& title, const QString& detail) {
 
 void EnrollmentWindow::showPage(Page page) {
   page_ = page;
+  preview_->clear();
+  preview_->setVisible(page == Page::Capture);
+  if (page == Page::Capture) preview_->setText(QStringLiteral("Opening camera preview…"));
   progress_->setVisible(page == Page::Capture || page == Page::Review);
   consent_->setVisible(page == Page::Prepare);
   primary_->setVisible(page != Page::Capture);
@@ -226,7 +258,7 @@ void EnrollmentWindow::showPage(Page page) {
       break;
     case Page::Done:
       step_->setText(QStringLiteral("PROFILE SAVED"));
-      setHeading(QStringLiteral("You’re all set here."), QStringLiteral("Your face profile is saved. If you launched this from setup, continue there for a live test and a separate lock-screen review."));
+      setHeading(QStringLiteral("Your profile is saved."), QStringLiteral("Enrollment is complete. Authentication stays disabled until the separate security evaluation and activation step."));
       feedback_->setText(QStringLiteral("Opening this app alone does not enable face unlock. Your password remains the fallback."));
       primary_->setText(QStringLiteral("Done"));
       break;
@@ -256,8 +288,12 @@ void EnrollmentWindow::startEnrollment() {
 }
 
 void EnrollmentWindow::receiveEnrollment(const QString& response) {
-  lastResponse_ = response;
-  const auto snapshot = parseEnrollmentResponse(response);
+  auto object = QJsonDocument::fromJson(response.toUtf8()).object();
+  const QImage preview = decodeEnrollmentPreview(object);
+  object.remove(QStringLiteral("preview_rgb_base64"));
+  // Never retain image data in the diagnostic text or raw snapshot history.
+  lastResponse_ = QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact));
+  const auto snapshot = parseEnrollmentResponse(lastResponse_);
   if (snapshot.operation == QStringLiteral("enrollment_start") && !snapshot.ok &&
       (snapshot.reason == QStringLiteral("enrollment_already_active") || snapshot.reason == QStringLiteral("camera_busy"))) {
     // Do not take over or cancel another enrollment/camera owner.
@@ -270,6 +306,13 @@ void EnrollmentWindow::receiveEnrollment(const QString& response) {
   const bool active = snapshot.state == QStringLiteral("collecting") || snapshot.state == QStringLiteral("validating");
   if (snapshot.parsed && snapshot.operationValid && active && !snapshot.reason.startsWith(QStringLiteral("daemon_"))) {
     if (page_ != Page::Capture) showPage(Page::Capture);
+    if (!preview.isNull()) {
+      preview_->setPixmap(QPixmap::fromImage(preview.transformed(QTransform().scale(-1, 1))).scaled(
+        QSize(320, 200), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    } else {
+      preview_->clear();
+      preview_->setText(QStringLiteral("Waiting for a fresh camera frame…"));
+    }
     const bool checking = snapshot.state == QStringLiteral("validating");
     step_->setText(checking ? QStringLiteral("STEP 2 OF 3 · QUICK CHECK") : QStringLiteral("STEP 2 OF 3 · SCAN"));
     setHeading(poseInstruction(snapshot.missingPoses.value(0)), checking ?
@@ -281,6 +324,7 @@ void EnrollmentWindow::receiveEnrollment(const QString& response) {
     return;
   }
   captureTimer_->stop();
+  preview_->clear();
   if (snapshot.parsed && snapshot.operationValid && snapshot.ok && snapshot.cameraReleased && snapshot.state == QStringLiteral("ready")) {
     showPage(Page::Review);
   } else if (snapshot.parsed && snapshot.operationValid && snapshot.ok && snapshot.cameraReleased && snapshot.state == QStringLiteral("committed") && snapshot.operation == QStringLiteral("enrollment_commit")) {
@@ -315,6 +359,8 @@ void EnrollmentWindow::receiveEnrollment(const QString& response) {
 }
 
 void EnrollmentWindow::cancelEnrollment(bool closeAfter) {
+  preview_->clear();
+  preview_->hide();
   closeAfterCancel_ = closeAfterCancel_ || closeAfter;
   if (cancelling_) return;
   cancelling_ = true;

@@ -9,6 +9,7 @@ ExecStart=%h/.local/bin/face-unlockd --daemon
 Restart=on-failure
 RestartSec=2
 UMask=0077
+LimitCORE=0
 
 # Default is fail-closed. Do not enable dev auth in installed service.
 Environment=FACE_UNLOCK_DEV_ALLOW=0

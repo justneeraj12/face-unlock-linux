@@ -25,7 +25,7 @@ def main():
     # daemon, inheriting restart behavior, or modifying any persistent unit.
     sandbox_keys = ("NoNewPrivileges", "PrivateTmp", "ProtectSystem", "ProtectControlGroups",
                     "ProtectKernelModules", "ProtectKernelTunables", "RestrictSUIDSGID",
-                    "ReadWritePaths", "UMask")
+                    "ReadWritePaths", "UMask", "LimitCORE")
     command = ["systemd-run", "--user", "--quiet", "--wait", "--pipe", "--collect"]
     for key in sandbox_keys:
         if key in settings:

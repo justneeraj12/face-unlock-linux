@@ -116,12 +116,30 @@ int main() {
     require(second.ok && !second.key_created,
             "existing profile key was not reused");
 
+    for (const auto& private_path : {paths.key_path, paths.template_path}) {
+      require(::chmod(private_path.c_str(), 0644) == 0, "could not set test permissions");
+      bool rejected = false;
+      try { (void)face_unlock::load_encrypted_face_profile(paths); }
+      catch (const std::exception&) { rejected = true; }
+      require(rejected, "world-readable biometric file was accepted");
+      require(::chmod(private_path.c_str(), 0600) == 0, "could not restore test permissions");
+    }
+    const auto outside = root / "outside";
+    fs::create_directory(outside);
+    fs::create_directory_symlink(outside, root / "linked");
+    const face_unlock::ProfileStoragePaths linked{
+      (root / "linked/template.enc").string(), (root / "linked/template.key").string(),
+      (root / "linked/enrollment.json").string()};
+    require(!face_unlock::commit_encrypted_face_profile(profile(), linked, validation).ok &&
+            fs::is_empty(outside), "symlinked storage parent was followed");
+
     std::fstream tamper(paths.template_path, std::ios::in | std::ios::out |
       std::ios::binary);
     char byte = 0;
+    tamper.seekg(-1, std::ios::end);
     tamper.read(&byte, 1);
     byte ^= 0x01;
-    tamper.seekp(0);
+    tamper.seekp(-1, std::ios::end);
     tamper.write(&byte, 1);
     tamper.close();
     bool tamper_rejected = false;

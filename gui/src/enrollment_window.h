@@ -8,8 +8,11 @@ class QLabel;
 class QProgressBar;
 class QPushButton;
 class QTimer;
+class QImage;
+class QJsonObject;
 
 namespace face_unlock_gui {
+QImage decodeEnrollmentPreview(const QJsonObject& response);
 class EnrollmentWindow final : public QWidget {
 public:
   explicit EnrollmentWindow(QString socketPath = {}, QWidget* parent = nullptr);
@@ -39,6 +42,7 @@ private:
   QLabel* detail_;
   QLabel* feedback_;
   QLabel* camera_;
+  QLabel* preview_;
   QCheckBox* consent_;
   QProgressBar* progress_;
   QPushButton* primary_;

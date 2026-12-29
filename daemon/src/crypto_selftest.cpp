@@ -85,6 +85,19 @@ int main() {
     }
 
     std::cout << "decrypt_status: ok\n";
+    const auto fresh = face_unlock::encrypt_template_bytes(plaintext, key);
+    if (fresh.bytes == encrypted.bytes) throw std::runtime_error("fresh encryption reused its nonce");
+    bool wrong_key_rejected = false;
+    try { (void)face_unlock::decrypt_template_bytes(encrypted, face_unlock::generate_random_key()); }
+    catch (const std::exception&) { wrong_key_rejected = true; }
+    if (!wrong_key_rejected) throw std::runtime_error("wrong key was accepted");
+    auto modified = encrypted;
+    modified.bytes.back() ^= 1;
+    bool changed_payload_rejected = false;
+    try { (void)face_unlock::decrypt_template_bytes(modified, key); }
+    catch (const std::exception&) { changed_payload_rejected = true; }
+    if (!changed_payload_rejected) throw std::runtime_error("changed ciphertext was accepted");
+    std::cout << "authenticated_encryption_contract_status: ok\n";
 
     const std::vector<unsigned char> replacement = {1, 2, 3, 4};
     if (!face_unlock::write_file_0600(
@@ -118,6 +131,11 @@ int main() {
       return 1;
     }
     std::cout << "symlink_rejection_status: ok\n";
+    const fs::path fifo_path = test_path.string() + ".fifo";
+    if (::mkfifo(fifo_path.c_str(), 0600) != 0) throw std::runtime_error("test FIFO creation failed");
+    const bool fifo_read = face_unlock::read_file_bytes(fifo_path.string(), loaded, error, true);
+    fs::remove(fifo_path);
+    if (fifo_read) throw std::runtime_error("non-regular key source was accepted");
 
     const fs::path oversized_path = test_path.string() + ".oversized";
     const std::vector<unsigned char> oversized(1024 * 1024 + 1, 0);

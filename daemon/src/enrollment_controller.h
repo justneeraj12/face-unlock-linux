@@ -28,6 +28,10 @@ struct EnrollmentOperationResult {
   double detector_ms = 0.0;
   double embedding_ms = 0.0;
   FrameQualityResult quality;
+  // Optional, bounded, in-memory preview for the enrollment UI only.
+  std::string preview_rgb_base64;
+  int preview_width = 0;
+  int preview_height = 0;
 };
 
 class EnrollmentController final {
@@ -42,7 +46,7 @@ public:
   );
 
   EnrollmentOperationResult start();
-  EnrollmentOperationResult capture();
+  EnrollmentOperationResult capture(bool include_preview = false);
   EnrollmentOperationResult status();
   EnrollmentOperationResult cancel();
   EnrollmentOperationResult commit();

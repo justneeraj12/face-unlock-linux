@@ -191,7 +191,8 @@ The daemon reports key and decryptability metadata based on the same template/ke
 
 This is metadata only.
 
-The daemon does not decrypt templates yet.
+The daemon decrypts native profiles for matching and supports decryptability
+checks without returning plaintext. Placeholder templates cannot authenticate.
 
 ## Daemon template_status operation
 

@@ -1,69 +1,56 @@
 # GUI Camera Preview
 
-This document describes the planned GUI camera preview.
+The guided enrollment screen displays a small mirrored preview while collecting
+and checking samples. It uses the daemon's existing camera lease, not a second
+camera connection. No photos or video are saved.
 
 ## Current status
 
-The GUI includes a camera preview placeholder panel.
+The camera opens only after consent and **Start face scan**. The preview updates
+with the existing 300 ms capture requests; slow requests are coalesced rather
+than queued indefinitely. Pose instructions and quality feedback remain visible.
+On cancellation, completion, or error the displayed frame is cleared. The GUI
+requires a camera-release acknowledgement before reporting that the camera is off.
 
-No camera frames are read by the GUI yet.
+## Protocol and limits
 
-No images are saved.
+`enrollment_capture` remains metadata-only. The GUI explicitly requests
+`enrollment_capture_preview` over the same owner-only UNIX socket. An active
+enrollment can return these additional fields:
 
-## Purpose
+```json
+{
+  "preview_format": "rgb888",
+  "preview_width": 160,
+  "preview_height": 120,
+  "preview_rgb_base64": "<base64 RGB pixels>"
+}
+```
 
-Future enrollment requires a live preview so users can position their face and follow pose instructions.
+Aspect ratio is preserved, with a maximum of 160×120 pixels and 76,800 base64
+characters. No compressed-image decoder is involved. Only this operation has a
+128 KiB response allowance; other GUI operations retain the 64 KiB limit.
+The GUI validates state, format, integer dimensions, canonical base64 and exact
+pixel length before creating an owned image. Invalid previews show a waiting
+message, not the previous frame. Normal pose/quality validation is unchanged.
 
-The preview should support:
+## Privacy boundary
 
-- camera availability status
-- face visible indication
-- pose guidance
-- low-light warnings
-- quality feedback
-- capture progress
+Frames exist temporarily in both daemon and GUI memory. Preview bytes are
+removed before updating diagnostic text or the last-response snapshot. Normal
+core dumps are disabled in both application entry points. These measures do not
+guarantee erasure of every Qt/OpenCV allocation, prevent screen capture by the
+desktop, or protect against a process controlling the same user account.
 
-## Safety requirements
+The socket is mode 0600 and requires the same UID for enrollment; root's optional
+auth-only policy cannot request a preview. There is no per-GUI secret within the
+same-UID trust boundary. Preview is unavailable before enrollment, during
+authentication, and after the session ends. The GUI never opens the camera itself.
 
-The preview must:
+## Tests
 
-- not save frames by default
-- not log raw images
-- clearly indicate when camera is active
-- stop camera on window close
-- release camera resources on errors
-- avoid running as root
-
-## Future implementation options
-
-Possible approaches:
-
-- Qt Multimedia camera APIs
-- OpenCV capture thread feeding Qt image widget
-- shared capture logic with daemon
-- daemon-provided preview metadata only
-
-## Privacy
-
-A live preview is sensitive.
-
-Future versions must clearly tell the user:
-
-- when the camera is active
-- whether anything is being saved
-- where templates are stored
-- how to delete enrollment data
-
-## Current GUI behavior
-
-The current panel is visual only.
-
-It does not access the camera.
-
-## Daemon status bridge
-
-Before implementing live camera preview, the GUI can query daemon detector metadata with:
-
-    detector_status
-
-This lets the GUI display daemon-side detector state without directly accessing the camera.
+Camera-free controller tests cover opt-in delivery and absence before/after a
+session. GUI tests use a synthetic color gradient, validate malformed image
+fields, and check that the preview clears before Save. Transport tests cover
+fragmented larger replies and the separate size limits. No real face image is
+needed for these tests. See [guided setup](gui.md#tests-and-previews).

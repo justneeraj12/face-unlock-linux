@@ -3,8 +3,15 @@
 #include "scanner_widget.h"
 #include <QApplication>
 #include <QTimer>
+#include <sys/resource.h>
+#include <cstdio>
 
 int main(int argc, char* argv[]) {
+  const rlimit no_core{0, 0};
+  if (::setrlimit(RLIMIT_CORE, &no_core) != 0) {
+    std::fputs("Cannot disable core dumps; refusing to process biometric previews.\n", stderr);
+    return 1;
+  }
   if (argc == 2 && QString::fromLocal8Bit(argv[1]) == QStringLiteral("--self-test-enrollment-json")) {
     QCoreApplication app(argc, argv);
     return face_unlock_gui::enrollmentParserSelfTest();

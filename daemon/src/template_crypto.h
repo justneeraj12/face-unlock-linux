@@ -34,7 +34,8 @@ bool write_file_0600(
 bool read_file_bytes(
   const std::string& path,
   std::vector<unsigned char>& bytes,
-  std::string& error
+  std::string& error,
+  bool require_private = false
 );
 
 std::string default_template_path();

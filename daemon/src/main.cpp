@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
+#include <sys/resource.h>
 
 #include <opencv2/core.hpp>
 #include <opencv2/videoio.hpp>
@@ -380,7 +381,9 @@ bool read_dev_key_bytes(std::vector<unsigned char>& key) {
 
   std::string error;
 
-  if (!face_unlock::read_file_bytes(path, key, error)) {
+  if (!face_unlock::read_file_bytes(path, key, error, true)) {
+    if (!key.empty()) sodium_memzero(key.data(), key.size());
+    key.clear();
     return false;
   }
 
@@ -420,7 +423,7 @@ std::string template_decrypt_status_value() {
   std::vector<unsigned char> encrypted;
   std::string error;
 
-  if (!face_unlock::read_file_bytes(get_default_template_path(), encrypted, error)) {
+  if (!face_unlock::read_file_bytes(get_default_template_path(), encrypted, error, true)) {
     sodium_memzero(key.data(), key.size());
     return "template_read_failed";
   }
@@ -1148,6 +1151,7 @@ std::string extract_operation(const std::string& request) {
 
   if (operation == "enrollment_status" ||
       operation == "enrollment_capture" ||
+      operation == "enrollment_capture_preview" ||
       operation == "enrollment_cancel" ||
       operation == "enrollment_commit" ||
       operation == "enrollment_start" ||
@@ -1281,8 +1285,8 @@ std::string enrollment_response(
   face_unlock::EnrollmentOperationResult result;
   if (operation == "enrollment_start") {
     result = controller->start();
-  } else if (operation == "enrollment_capture") {
-    result = controller->capture();
+  } else if (operation == "enrollment_capture" || operation == "enrollment_capture_preview") {
+    result = controller->capture(operation == "enrollment_capture_preview");
   } else if (operation == "enrollment_cancel") {
     result = controller->cancel();
   } else if (operation == "enrollment_commit") {
@@ -1340,8 +1344,15 @@ std::string enrollment_response(
            << ",\"sharpness\":" << result.quality.laplacian_variance
            << ",\"face_area_ratio\":" << result.quality.face_area_ratio
            << ",\"key_created\":"
-           << (result.key_created ? "true" : "false")
-           << "}\n";
+           << (result.key_created ? "true" : "false");
+  if (!result.preview_rgb_base64.empty() &&
+      (result.enrollment.state == face_unlock::EnrollmentState::Collecting ||
+       result.enrollment.state == face_unlock::EnrollmentState::Validating)) {
+    response << ",\"preview_format\":\"rgb888\",\"preview_width\":" << result.preview_width
+             << ",\"preview_height\":" << result.preview_height
+             << ",\"preview_rgb_base64\":\"" << result.preview_rgb_base64 << "\"";
+  }
+  response << "}\n";
   return response.str();
 #endif
 }
@@ -1364,6 +1375,7 @@ std::string build_response_for_request(
 
   if (op == "enrollment_start" ||
       op == "enrollment_capture" ||
+      op == "enrollment_capture_preview" ||
       op == "enrollment_status" ||
       op == "enrollment_cancel" ||
       op == "enrollment_commit") {
@@ -1903,6 +1915,11 @@ bool run_daemon_mode(
 }  // namespace
 
 int main(int argc, char** argv) {
+  const rlimit no_core{0, 0};
+  if (::setrlimit(RLIMIT_CORE, &no_core) != 0) {
+    std::cerr << "privacy_error: cannot disable core dumps\n";
+    return 1;
+  }
   std::signal(SIGINT, handle_signal);
   std::signal(SIGTERM, handle_signal);
 

@@ -4,6 +4,9 @@
 #include <chrono>
 #include <stdexcept>
 #include <utility>
+#include <algorithm>
+#include <opencv2/imgproc.hpp>
+#include <sodium.h>
 
 namespace face_unlock {
 namespace {
@@ -93,7 +96,7 @@ EnrollmentOperationResult EnrollmentController::start() {
   return result(true, "started");
 }
 
-EnrollmentOperationResult EnrollmentController::capture() {
+EnrollmentOperationResult EnrollmentController::capture(bool include_preview) {
   const EnrollmentState session_state = session_.status().state;
   if (session_state != EnrollmentState::Collecting &&
       session_state != EnrollmentState::Validating) {
@@ -133,6 +136,26 @@ EnrollmentOperationResult EnrollmentController::capture() {
   const auto detector_finished = std::chrono::steady_clock::now();
 
   EnrollmentOperationResult value;
+  if (include_preview && frame.type() == CV_8UC3) {
+    // Preview must not open a second camera or change the inference input.
+    // Raw RGB avoids introducing an image-codec parser into this local protocol.
+    try {
+      const double scale = std::min({1.0, 160.0 / frame.cols, 120.0 / frame.rows});
+      cv::Mat small, rgb;
+      cv::resize(frame, small, cv::Size(std::max(1, static_cast<int>(frame.cols * scale)),
+        std::max(1, static_cast<int>(frame.rows * scale))), 0, 0, cv::INTER_AREA);
+      cv::cvtColor(small, rgb, cv::COLOR_BGR2RGB);
+      const size_t size = rgb.total() * rgb.elemSize();
+      std::string encoded(sodium_base64_ENCODED_LEN(size, sodium_base64_VARIANT_ORIGINAL), '\0');
+      sodium_bin2base64(encoded.data(), encoded.size(), rgb.data, size, sodium_base64_VARIANT_ORIGINAL);
+      encoded.resize(encoded.size() - 1);
+      value.preview_width = rgb.cols;
+      value.preview_height = rgb.rows;
+      value.preview_rgb_base64 = std::move(encoded);
+    } catch (const std::exception&) {
+      // Preview failure does not relax enrollment quality or validation.
+    }
+  }
   value.faces_detected = detections.boxes.size();
   value.detector_ms = elapsed_ms(detector_started, detector_finished);
   try {
@@ -205,6 +228,8 @@ EnrollmentOperationResult EnrollmentController::capture() {
     ++center_pitch_samples_;
   }
   if (value.enrollment.state == EnrollmentState::Ready) {
+    value.preview_rgb_base64.clear();
+    value.preview_width = value.preview_height = 0;
     value.camera_released = camera_->stop("enrollment_ready").released;
     if (!value.camera_released) {
       value.ok = false;

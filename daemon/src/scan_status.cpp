@@ -12,6 +12,7 @@ namespace face_unlock {
 ScanDisplayState scan_result_state(bool authenticated, bool camera_released,
                                    const std::string& reason, int attempts_remaining) {
   if (authenticated && camera_released && reason == "matched") return ScanDisplayState::Recognized;
+  if (reason == "attempt_limit_reached") return ScanDisplayState::Failed;
   return attempts_remaining > 0 ? ScanDisplayState::Failed : ScanDisplayState::Password;
 }
 

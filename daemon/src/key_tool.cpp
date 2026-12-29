@@ -70,7 +70,7 @@ int command_status() {
   std::vector<unsigned char> bytes;
   std::string error;
 
-  if (!face_unlock::read_file_bytes(path, bytes, error)) {
+  if (!face_unlock::read_file_bytes(path, bytes, error, true)) {
     std::cout << "key_status: unreadable\n";
     std::cout << "read_error: " << error << "\n";
     return 1;

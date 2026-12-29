@@ -11,6 +11,8 @@
 #include <stdexcept>
 #include <unistd.h>
 #include <vector>
+#include <fcntl.h>
+#include <sys/stat.h>
 
 #include <sodium.h>
 
@@ -20,6 +22,17 @@ namespace face_unlock {
 namespace {
 
 namespace fs = std::filesystem;
+
+// Clear serialized plaintext and keys on every exit, including exceptions.
+class ScopedWipe final {
+public:
+  explicit ScopedWipe(std::vector<unsigned char>& bytes) : bytes_(bytes) {}
+  ~ScopedWipe() { if (!bytes_.empty()) sodium_memzero(bytes_.data(), bytes_.size()); }
+  ScopedWipe(const ScopedWipe&) = delete;
+  ScopedWipe& operator=(const ScopedWipe&) = delete;
+private:
+  std::vector<unsigned char>& bytes_;
+};
 
 void require_paths(const ProfileStoragePaths& paths) {
   if (paths.template_path.empty() || paths.key_path.empty() ||
@@ -41,13 +54,13 @@ void ensure_private_parent(const std::string& path) {
   if (error) {
     throw std::runtime_error("profile storage directory creation failed");
   }
-  fs::permissions(
-    parent,
-    fs::perms::owner_all,
-    fs::perm_options::replace,
-    error
-  );
-  if (error) {
+  const int directory = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (directory < 0) throw std::runtime_error("profile storage parent must be a real directory");
+  struct stat metadata {};
+  const bool safe = ::fstat(directory, &metadata) == 0 && metadata.st_uid == ::getuid() &&
+    ::fchmod(directory, 0700) == 0;
+  ::close(directory);
+  if (!safe) {
     throw std::runtime_error("profile storage directory permission failed");
   }
 }
@@ -55,10 +68,12 @@ void ensure_private_parent(const std::string& path) {
 std::vector<unsigned char> read_key(const std::string& path) {
   std::vector<unsigned char> key;
   std::string error;
-  if (!read_file_bytes(path, key, error)) {
+  if (!read_file_bytes(path, key, error, true)) {
+    if (!key.empty()) sodium_memzero(key.data(), key.size());
     throw std::runtime_error("profile key read failed");
   }
   if (key.size() != crypto_secretbox_KEYBYTES) {
+    if (!key.empty()) sodium_memzero(key.data(), key.size());
     throw std::runtime_error("profile key size is invalid");
   }
   return key;
@@ -230,6 +245,7 @@ ProfileStorageResult commit_encrypted_face_profile(
     ensure_private_parent(paths.manifest_path);
 
     std::vector<unsigned char> key;
+    ScopedWipe wipe_key(key);
     std::string error;
     if (fs::exists(paths.key_path)) {
       key = read_key(paths.key_path);
@@ -242,6 +258,7 @@ ProfileStorageResult commit_encrypted_face_profile(
     }
 
     std::vector<unsigned char> plaintext = serialize_face_profile(profile);
+    ScopedWipe wipe_plaintext(plaintext);
     const EncryptedBlob encrypted = encrypt_template_bytes(plaintext, key);
     sodium_memzero(plaintext.data(), plaintext.size());
 
@@ -275,9 +292,10 @@ FaceProfile load_encrypted_face_profile(
 ) {
   require_paths(paths);
   std::vector<unsigned char> key = read_key(paths.key_path);
+  ScopedWipe wipe_key(key);
   std::vector<unsigned char> encrypted_bytes;
   std::string error;
-  if (!read_file_bytes(paths.template_path, encrypted_bytes, error)) {
+  if (!read_file_bytes(paths.template_path, encrypted_bytes, error, true)) {
     sodium_memzero(key.data(), key.size());
     throw std::runtime_error("encrypted profile read failed");
   }

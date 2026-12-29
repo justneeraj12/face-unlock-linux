@@ -52,6 +52,9 @@ started="$(query enrollment_start)"
 
 captured="$(query enrollment_capture)"
 [[ "$captured" == *"\"reason\":\"enrollment_not_collecting\""* ]]
+preview="$(query enrollment_capture_preview)"
+[[ "$preview" == *"\"reason\":\"enrollment_not_collecting\""* ]]
+[[ "$preview" != *preview_rgb_base64* ]]
 
 committed="$(query enrollment_commit)"
 [[ "$committed" == *"\"reason\":\"enrollment_not_ready\""* ]]

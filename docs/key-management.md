@@ -56,6 +56,24 @@ The development key file is written with mode:
 The parent directory is restricted to the owner. Key writes use a mode-0600
 temporary file, fsync, atomic rename, and parent-directory fsync.
 
+Native profile loads require both key and encrypted template to be regular files
+owned by the daemon user with no group/other permissions. The reader rejects
+symlinks and nonregular files without waiting on FIFOs. Profile writes reject a
+symlink or foreign-owned immediate parent directory and restrict it to 0700.
+
+Encryption uses libsodium's authenticated `crypto_secretbox` construction with
+a fresh random nonce. Tests verify round trips, nonce variation, wrong-key
+rejection and modified-ciphertext rejection. Temporary serialized plaintext and
+key buffers are wiped on normal and exceptional storage exits. Normal core dumps
+are disabled in the daemon and GUI; the user unit also sets `LimitCORE=0`.
+
+These are storage safeguards, not hardware-backed key protection. Anyone able
+to read both the key and ciphertext can decrypt the profile. Same-user process
+compromise, root access, swap, backups, and whole-disk access require separate
+protections. Memory locking and guaranteed removal of all runtime copies are not
+implemented. See [libsodium secretbox](https://doc.libsodium.org/secret-key_cryptography/secretbox)
+and [memory management](https://doc.libsodium.org/memory_management).
+
 ## Git policy
 
 Key files must not be committed.
@@ -151,7 +169,8 @@ Example fields:
     "decryptability":"possible_with_dev_key"
     "key_storage":"local_development_key_file"
 
-The daemon does not decrypt templates yet.
+The daemon decrypts native profiles for matching, but never returns the profile
+or key through status operations.
 
 ## Daemon metadata test
 
@@ -164,22 +183,6 @@ Run:
 CTest also runs this test as:
 
     daemon_metadata
-
-## Daemon template_status decrypt verification
-
-The daemon supports:
-
-    template_status
-
-This operation can verify whether the placeholder template decrypts with the development key.
-
-It returns:
-
-    "template_decrypt":"ok"
-
-when decrypt verification succeeds.
-
-It never returns plaintext and never prints key material.
 
 ## Daemon template_status decrypt verification
 

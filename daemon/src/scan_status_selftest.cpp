@@ -13,6 +13,7 @@ int main() {
   const std::string path = std::string(directory) + "/face-unlock.sock";
   const auto output = std::string(directory) + "/face-unlock-scan-status";
   using face_unlock::ScanDisplayState;
+  assert(face_unlock::scan_result_state(false, true, "attempt_limit_reached", 0) == ScanDisplayState::Failed);
   for (int remaining = 2; remaining >= 0; --remaining)
     assert(face_unlock::scan_result_state(false, true, "no_match", remaining) ==
       (remaining > 0 ? ScanDisplayState::Failed : ScanDisplayState::Password));

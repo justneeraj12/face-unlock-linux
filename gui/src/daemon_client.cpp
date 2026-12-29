@@ -46,7 +46,7 @@ void DaemonClient::startNext() {
   active_ = pending_.dequeue();
   response_.clear();
   socket_ = new QLocalSocket(this);
-  socket_->setReadBufferSize(65537);
+  socket_->setReadBufferSize(active_.operation == QStringLiteral("enrollment_capture_preview") ? 131073 : 65537);
   deadline_ = new QTimer(socket_);
   deadline_->setSingleShot(true);
   connect(deadline_, &QTimer::timeout, this, [this]() {
@@ -78,7 +78,8 @@ void DaemonClient::startNext() {
 void DaemonClient::readResponse() {
   if (!socket_) return;
   response_ += socket_->readAll();
-  if (response_.size() > 65536) {
+  const auto limit = active_.operation == QStringLiteral("enrollment_capture_preview") ? 131072 : 65536;
+  if (response_.size() > limit) {
     fail(QStringLiteral("daemon_response_too_large"));
     return;
   }

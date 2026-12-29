@@ -9,6 +9,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QImage>
+#include <QPixmap>
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QProgressBar>
@@ -36,11 +38,24 @@ void drain(int milliseconds) {
   loop.exec();
 }
 QByteArray response(const QString& op, const QString& state, const QString& reason = "started", bool ok = true) {
-  return QJsonDocument(QJsonObject{{"op", op}, {"status", ok ? "ok" : "fail"},
+  QJsonObject object{{"op", op}, {"status", ok ? "ok" : "fail"},
     {"enrollment_state", state}, {"reason", reason}, {"progress_percent", 40},
     {"camera_released", state == "ready" || state == "committed" || state == "cancelled"},
-    {"validation_progress_percent", 20}, {"missing_poses", QJsonArray{"up", "down"}}})
-    .toJson(QJsonDocument::Compact) + '\n';
+    {"validation_progress_percent", 20}, {"missing_poses", QJsonArray{"up", "down"}}};
+  if (op == "enrollment_capture_preview" && (state == "collecting" || state == "validating")) {
+    QByteArray pixels(160 * 120 * 3, '\0');
+    for (int y = 0; y < 120; ++y) for (int x = 0; x < 160; ++x) {
+      const int offset = (y * 160 + x) * 3;
+      pixels[offset] = static_cast<char>(50 + x);
+      pixels[offset + 1] = static_cast<char>(60 + y);
+      pixels[offset + 2] = static_cast<char>(90);
+    }
+    object.insert("preview_format", "rgb888");
+    object.insert("preview_width", 160);
+    object.insert("preview_height", 120);
+    object.insert("preview_rgb_base64", QString::fromLatin1(pixels.toBase64()));
+  }
+  return QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n';
 }
 struct Server {
   QTemporaryDir directory;
@@ -69,6 +84,7 @@ struct Ui {
   QCheckBox* consent;
   QLabel* title;
   QLabel* feedback;
+  QLabel* preview;
   QProgressBar* progress;
   explicit Ui(const QString& socket) : window(socket) {
     window.show();
@@ -77,8 +93,9 @@ struct Ui {
     consent = window.findChild<QCheckBox*>("consent");
     title = window.findChild<QLabel*>("title");
     feedback = window.findChild<QLabel*>("feedback");
+    preview = window.findChild<QLabel*>("preview");
     progress = window.findChild<QProgressBar*>("progress");
-    assert(primary && secondary && consent && title && feedback && progress);
+    assert(primary && secondary && consent && title && feedback && progress && preview);
     // No animated scanner is instantiated by the normal application.
     for (auto* child : window.findChildren<QWidget*>())
       assert(dynamic_cast<face_unlock_gui::ScannerWidget*>(child) == nullptr);
@@ -96,6 +113,17 @@ struct Ui {
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
   app.setQuitOnLastWindowClosed(false);
+  const auto previewObject = QJsonDocument::fromJson(response("enrollment_capture_preview", "collecting")).object();
+  const auto image = face_unlock_gui::decodeEnrollmentPreview(previewObject);
+  assert(image.width() == 160 && image.height() == 120 && image.pixelColor(0, 0) == QColor(50, 60, 90));
+  for (const auto& change : {QPair<QString, QJsonValue>{"preview_width", 161},
+       {"preview_width", -1}, {"preview_height", 12.5}, {"preview_height", 1000000},
+       {"preview_format", "png"}, {"preview_rgb_base64", "invalid"},
+       {"camera_released", true}, {"op", "auth"}, {"enrollment_state", "ready"}}) {
+    auto invalid = previewObject;
+    invalid.insert(change.first, change.second);
+    assert(face_unlock_gui::decodeEnrollmentPreview(invalid).isNull());
+  }
   const QString screenshotDirectory = argc == 2 ? QString::fromLocal8Bit(argv[1]) : QString();
   auto screenshot = [&](Ui& ui, const QString& name) {
     if (screenshotDirectory.isEmpty()) return;
@@ -108,7 +136,7 @@ int main(int argc, char** argv) {
     QString state = "collecting";
     bool saveFails = true;
     server.reply = [&](QLocalSocket* socket, const QString& op) {
-      if (op == "enrollment_start" || op == "enrollment_capture") socket->write(response(op, state,
+      if (op == "enrollment_start" || op == "enrollment_capture_preview") socket->write(response(op, state,
         op == "enrollment_start" ? "started" : "sample_accepted"));
       else if (op == "enrollment_commit") socket->write(saveFails ? response(op, "ready", "storage_failed", false) : response(op, "committed", "committed"));
       else { assert(false); }
@@ -116,6 +144,7 @@ int main(int argc, char** argv) {
     Ui ui(server.path());
     drain(30);
     assert(server.operations.isEmpty()); // Opening the window never starts a camera or auth.
+    assert(!ui.preview->isVisible() && ui.preview->pixmap().isNull());
     screenshot(ui, "welcome");
     ui.primary->click();
     assert(!ui.primary->isEnabled());
@@ -126,6 +155,7 @@ int main(int argc, char** argv) {
     ui.consent->setChecked(true);
     ui.primary->click();
     waitUntil([&]() { return ui.title->text().contains("chin"); });
+    waitUntil([&]() { return !ui.preview->pixmap().isNull(); });
     assert(!ui.primary->isVisible() && ui.progress->value() == 30);
     screenshot(ui, "scan");
     state = "validating";
@@ -133,6 +163,7 @@ int main(int argc, char** argv) {
     screenshot(ui, "check");
     state = "ready";
     waitUntil([&]() { return ui.primary->text() == "Save face profile"; });
+    assert(!ui.preview->isVisible() && ui.preview->pixmap().isNull());
     const int requests = server.operations.size();
     drain(350);
     assert(server.operations.size() == requests); // No polling after camera closes.

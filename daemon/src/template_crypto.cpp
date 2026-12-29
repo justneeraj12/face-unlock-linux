@@ -168,8 +168,8 @@ bool write_file_0600(
 
   struct stat existing {};
   if (::lstat(path.c_str(), &existing) == 0) {
-    if (!S_ISREG(existing.st_mode)) {
-      error = "refusing to replace non-regular file";
+    if (!S_ISREG(existing.st_mode) || existing.st_uid != ::getuid()) {
+      error = "refusing to replace non-regular or foreign-owned file";
       return false;
     }
   } else if (errno != ENOENT) {
@@ -247,13 +247,14 @@ bool write_file_0600(
 bool read_file_bytes(
   const std::string& path,
   std::vector<unsigned char>& bytes,
-  std::string& error
+  std::string& error,
+  bool require_private
 ) {
   error.clear();
 
   const int fd = ::open(
     path.c_str(),
-    O_RDONLY | O_CLOEXEC | O_NOFOLLOW
+    O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK
   );
   if (fd < 0) {
     error = std::strerror(errno);
@@ -268,6 +269,11 @@ bool read_file_bytes(
   }
   if (!S_ISREG(metadata.st_mode)) {
     error = "refusing to read non-regular file";
+    ::close(fd);
+    return false;
+  }
+  if (require_private && (metadata.st_uid != ::getuid() || (metadata.st_mode & 0077) != 0)) {
+    error = "private file must be owned by this user with no group or other permissions";
     ::close(fd);
     return false;
   }
