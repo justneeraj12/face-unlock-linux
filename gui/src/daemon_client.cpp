@@ -359,11 +359,23 @@ QString friendlyReason(const QString& reason) {
   if (reason == QStringLiteral("multiple_faces")) {
     return QStringLiteral("Only one person can be in frame.");
   }
-  if (reason == QStringLiteral("low_light")) {
+  if (reason == QStringLiteral("low_light") || reason == QStringLiteral("clipped_shadows")) {
     return QStringLiteral("The face is too dark. Add light.");
   }
-  if (reason == QStringLiteral("overexposed")) {
+  if (reason == QStringLiteral("overexposed") || reason == QStringLiteral("clipped_highlights")) {
     return QStringLiteral("The face is overexposed. Reduce direct light.");
+  }
+  if (reason == QStringLiteral("presentation_rejected") ||
+      reason == QStringLiteral("presentation_uncertain")) {
+    return QStringLiteral("The experimental live-face check did not pass. Use your password.");
+  }
+  if (reason == QStringLiteral("presentation_check_unavailable") ||
+      reason == QStringLiteral("presentation_check_error")) {
+    return QStringLiteral("Face authentication is unavailable. Use your password.");
+  }
+  if (reason == QStringLiteral("attempt_limit_reached") ||
+      reason == QStringLiteral("password_required")) {
+    return QStringLiteral("Face scanning has finished. Enter your password to unlock.");
   }
   if (reason == QStringLiteral("blurred")) {
     return QStringLiteral("Image is blurred. Hold still.");

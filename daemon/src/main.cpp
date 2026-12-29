@@ -27,6 +27,7 @@
 #include <opencv2/videoio.hpp>
 
 #include "camera_lease.h"
+#include "auth_session_guard.h"
 #include "detector.h"
 #include "lockscreen_auth.h"
 #include "scan_status.h"
@@ -104,6 +105,7 @@ struct AppConfig {
   std::string detector_backend = "noop";
   std::string detector_model_path;
   std::string recognizer_model_path;
+  std::string presentation_model_path;
   bool authentication_enabled = false;
   double authentication_threshold = 0.50;
   int authentication_timeout_ms = 2800;
@@ -630,6 +632,8 @@ AppConfig load_app_config() {
   if (recognizer_model_path.has_value()) {
     config.recognizer_model_path = recognizer_model_path.value();
   }
+  const auto presentation_model_path = extract_string_config_value(content, "presentation_model_path");
+  if (presentation_model_path) config.presentation_model_path = *presentation_model_path;
 
   const std::optional<bool> authentication_enabled =
     extract_bool_config_value(content, "authentication_enabled");
@@ -1406,11 +1410,14 @@ std::string build_response_for_request(
       + ",\"low_quality_counts_as_candidate\":false"
       + ",\"illumination_owner\":\"lock_screen\""
       + ",\"password_fallback\":true"
-      + ",\"failed_attempt_cooldown_ms\":"
-      + std::to_string(AuthState::cooldown_ms)
+      + ",\"failed_attempt_cooldown_ms\":0"
+      + ",\"maximum_scan_attempts\":3"
+      + ",\"password_required_after_scan_batch\":true"
+      + ",\"presentation_check_required\":true"
+      + ",\"presentation_check_status\":\"experimental_not_validated\""
       + ",\"authentication_enabled\":"
       + std::string(authentication_enabled ? "true" : "false")
-      + ",\"implementation_status\":\"pam_ready\""
+      + ",\"implementation_status\":\"experimental_not_validated\""
       + ",\"lockscreen_rendering\":false,\"illumination_implemented\":false"
       + "}\n";
   }
@@ -1448,9 +1455,7 @@ std::string build_response_for_request(
         "password_started" : "lockscreen_cancelled";
     const face_unlock::CameraLeaseStopResult result =
       frame_store->stop(release_reason);
-    if (op == "lockscreen_password_started" && auth_state != nullptr) {
-      auth_state->reset();
-    }
+    // Password input is not password success. Never reset the scan reservation.
     const std::string fresh_camera_fields =
       camera_status_json_fields(get_camera_status(frame_store));
     return "{\"status\":\"" +
@@ -1482,7 +1487,7 @@ std::string build_response_for_request(
         + "}\n";
     }
 
-    if (auth_state->too_many_attempts()) {
+    if (dev_auth_enabled() && auth_state->too_many_attempts()) {
       return "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"too_many_attempts\""
         + camera_fields
         + template_fields + enrollment_fields + key_fields
@@ -1502,12 +1507,13 @@ std::string build_response_for_request(
         + "}\n";
     }
 
+    const std::string password_fields =
+      ",\"auth_attempts_failed\":0,\"auth_attempts_remaining\":0,\"password_required\":true";
     if (!authentication_enabled) {
       return "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"authentication_disabled\""
         + camera_fields
         + template_fields + enrollment_fields + key_fields
-        + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
-        + ",\"auth_attempts_remaining\":" + std::to_string(auth_state->remaining())
+        + password_fields
         + "}\n";
     }
 
@@ -1515,8 +1521,7 @@ std::string build_response_for_request(
       return "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"authentication_controller_unavailable\""
         + camera_fields
         + template_fields + enrollment_fields + key_fields
-        + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
-        + ",\"auth_attempts_remaining\":" + std::to_string(auth_state->remaining())
+        + password_fields
         + "}\n";
     }
 
@@ -1524,8 +1529,7 @@ std::string build_response_for_request(
       return "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"template_missing\""
         + camera_fields
         + template_fields + enrollment_fields + key_fields
-        + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
-        + ",\"auth_attempts_remaining\":" + std::to_string(auth_state->remaining())
+        + password_fields
         + "}\n";
     }
 
@@ -1535,8 +1539,7 @@ std::string build_response_for_request(
       return "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"template_not_decryptable\""
         + camera_fields
         + template_fields + enrollment_fields + key_fields
-        + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
-        + ",\"auth_attempts_remaining\":" + std::to_string(auth_state->remaining())
+        + password_fields
         + "}\n";
     }
 
@@ -1544,8 +1547,7 @@ std::string build_response_for_request(
       return "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"key_missing\""
         + camera_fields
         + template_fields + enrollment_fields + key_fields
-        + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
-        + ",\"auth_attempts_remaining\":" + std::to_string(auth_state->remaining())
+        + password_fields
         + "}\n";
     }
 
@@ -1556,8 +1558,7 @@ std::string build_response_for_request(
         + camera_fields
         + template_fields + enrollment_fields + key_fields
         + template_decrypt_json_fields()
-        + ",\"auth_attempts_failed\":" + std::to_string(auth_state->failed_count())
-        + ",\"auth_attempts_remaining\":" + std::to_string(auth_state->remaining())
+        + password_fields
         + "}\n";
     }
 
@@ -1565,16 +1566,10 @@ std::string build_response_for_request(
       face_unlock::ScanDisplayState::Scanning, 4000);
     const face_unlock::AuthenticationResult result =
       authentication_controller->authenticate();
-    const bool attempt_consumed =
-      !result.authenticated && result.qualified_candidates > 0;
-    if (result.authenticated) {
-      auth_state->reset();
-    } else if (attempt_consumed) {
-      (void)auth_state->record_failure_and_remaining();
-    }
+    const bool attempt_consumed = result.attempts_used > 0;
 
     const auto display_state = face_unlock::scan_result_state(result.authenticated,
-      result.camera_released, result.reason, auth_state->remaining());
+      result.camera_released, result.reason, 0);
     (void)face_unlock::publish_scan_status(get_socket_path(), display_state,
       display_state == face_unlock::ScanDisplayState::Recognized ? 1000 : 30000);
 
@@ -1594,8 +1589,11 @@ std::string build_response_for_request(
              << ",\"authentication_ms\":" << result.total_ms
              << ",\"attempt_consumed\":"
              << (attempt_consumed ? "true" : "false")
-             << ",\"auth_attempts_failed\":" << auth_state->failed_count()
-             << ",\"auth_attempts_remaining\":" << auth_state->remaining()
+             << ",\"scan_attempts_used\":" << result.attempts_used
+             << ",\"last_scan_reason\":\"" << result.last_scan_reason << "\""
+             << ",\"auth_attempts_failed\":" << (result.authenticated ? 0 : result.attempts_used)
+             << ",\"auth_attempts_remaining\":0"
+             << ",\"password_required\":" << (result.authenticated ? "false" : "true")
              << "}\n";
     return response.str();
   }
@@ -1660,6 +1658,17 @@ void handle_client(
   }
 
   std::cout << "peer_status: allowed" << '\n';
+
+  if (operation == "auth" && authentication_enabled && !dev_auth_enabled() &&
+      !face_unlock::claim_auth_session(
+        std::filesystem::path(get_socket_path()).parent_path().string(), credentials.pid)) {
+    (void)face_unlock::publish_scan_status(get_socket_path(), face_unlock::ScanDisplayState::Password, 30000);
+    write_json_response(client_fd,
+      "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"password_required\","
+      "\"password_required\":true,\"auth_attempts_remaining\":0}\n");
+    ::close(client_fd);
+    return;
+  }
 
   write_json_response(
     client_fd,
@@ -1835,8 +1844,17 @@ bool run_daemon_mode(
 
   AuthenticationControllerHandle* authentication_controller = nullptr;
 #ifdef FACE_UNLOCK_HAVE_NATIVE_AUTHENTICATION
+  std::unique_ptr<face_unlock::CpuPresentationVerifier> presentation_verifier;
   std::unique_ptr<face_unlock::AuthenticationController> native_authentication;
   if (config.authentication_enabled) {
+    if (!config.presentation_model_path.empty()) {
+      try {
+        presentation_verifier = std::make_unique<face_unlock::CpuPresentationVerifier>(config.presentation_model_path);
+        std::cout << "presentation_classifier: experimental_not_validated\n";
+      } catch (const std::exception&) {
+        std::cerr << "presentation_classifier: unavailable_auth_will_fail_closed\n";
+      }
+    }
     face_unlock::AuthenticationPolicy policy;
     policy.cosine_threshold = config.authentication_threshold;
     policy.required_matches = config.authentication_required_matches;
@@ -1853,7 +1871,16 @@ bool run_daemon_mode(
         [storage_paths]() {
           return face_unlock::load_encrypted_face_profile(storage_paths);
         },
-        policy
+        policy,
+        face_unlock::FrameQualityPolicy{},
+        presentation_verifier.get(),
+        [](int attempt, const std::string& reason) {
+          auto display = attempt == 1 ? face_unlock::ScanDisplayState::ScanningOne :
+            attempt == 2 ? face_unlock::ScanDisplayState::ScanningTwo : face_unlock::ScanDisplayState::ScanningThree;
+          if (reason == "low_light" || reason == "clipped_shadows") display = face_unlock::ScanDisplayState::LowLight;
+          if (reason == "overexposed" || reason == "clipped_highlights") display = face_unlock::ScanDisplayState::Overexposed;
+          (void)face_unlock::publish_scan_status(get_socket_path(), display, 4000);
+        }
       );
     authentication_controller = native_authentication.get();
   }

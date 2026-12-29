@@ -13,9 +13,9 @@ usage() {
   echo "  face-unlock-setup --dry-run"
   echo "  face-unlock-setup --camera INDEX"
   echo
-  echo "Sets up the CPU models, per-user daemon, guided enrollment, and a"
-  echo "guarded Hyprlock opt-in. PAM is never changed without a final explicit"
-  echo "confirmation, a visible diff, and a rollback path."
+  echo "Sets up CPU models, the per-user daemon, and guided enrollment."
+  echo "Security hold: authentication stays disabled after reported photo acceptance."
+  echo "This setup does not authenticate or offer PAM activation."
 }
 
 while (( $# )); do
@@ -58,7 +58,6 @@ daemon_source="$(find_executable "$repo_root/build/daemon/face-unlockd" face-unl
 gui_binary="$(find_executable "$repo_root/build-gui/gui/face-unlock-enroll" face-unlock-enroll)"
 model_downloader="$(find_asset "$script_dir/download-cpu-models.sh" "$installed_root/scripts/download-cpu-models.sh")"
 service_source="$(find_asset "$repo_root/packaging/systemd/face-unlockd.service" "$installed_root/systemd/face-unlockd.service")"
-hyprlock_installer="$(find_asset "$script_dir/apply-hyprlock-pam-install.sh" "$installed_root/scripts/apply-hyprlock-pam-install.sh")"
 socket_client="$(find_asset "$script_dir/test-socket-client.sh" "$installed_root/scripts/test-socket-client.sh")"
 config_writer="$(find_asset "$script_dir/setup-config.py" "$installed_root/scripts/setup-config.py")"
 
@@ -83,10 +82,10 @@ echo "User service: $service_target"
 echo
 echo "Safety boundary:"
 echo "  - password fallback remains available"
-echo "  - authentication starts disabled"
-echo "  - a live local match is required before Hyprlock opt-in"
-echo "  - PAM changes require a visible diff and typed confirmation"
-echo "  - Hyprlock autostart depends on the installed version and auth settings"
+echo "  - authentication stays disabled after enrollment"
+echo "  - beta.2 accepted a photograph; experimental defenses are not validated"
+echo "  - a genuine-face match alone does not establish spoof resistance"
+echo "  - no PAM changes or activation offer during this security hold"
 echo
 
 missing=false
@@ -101,7 +100,6 @@ for entry in \
   "GUI:$gui_binary" \
   "model downloader:$model_downloader" \
   "service template:$service_source" \
-  "Hyprlock installer:$hyprlock_installer" \
   "socket client:$socket_client" \
   "config writer:$config_writer"; do
   label="${entry%%:*}"
@@ -132,7 +130,7 @@ if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" ]]; then
 fi
 
 echo "This will create user files and start face-unlockd."
-echo "It will not change PAM until after enrollment and a successful live match."
+echo "It will leave authentication disabled and will not change PAM."
 read -r -p "Type SETUP_FACE_UNLOCK to continue: " setup_answer
 if [[ "$setup_answer" != "SETUP_FACE_UNLOCK" ]]; then
   echo "Aborted."
@@ -163,22 +161,6 @@ write_config() {
 }
 
 write_config false --backup
-validation_pending=false
-rollback_validation() {
-  if [[ "$validation_pending" == true ]]; then
-    echo "Live validation did not finish; disabling authentication."
-    if write_config false; then
-      systemctl --user restart face-unlockd.service || true
-    else
-      systemctl --user disable --now face-unlockd.service || true
-      echo "ERROR: configuration could not be disabled; the user service was stopped."
-      echo "Repair $config_path before starting face-unlockd again."
-    fi
-  fi
-}
-trap rollback_validation EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
 systemctl --user daemon-reload
 systemctl --user enable face-unlockd.service
@@ -209,40 +191,6 @@ if [[ ! -s "$template_path" || ! -s "$key_path" || ! -s "$manifest_path" ]]; the
   exit 1
 fi
 
-validation_pending=true
-write_config true
-systemctl --user restart face-unlockd.service
-wait_for_daemon
-
-echo
-read -r -p "Look directly at the camera, then press Enter for the live validation. " _
-auth_output="$(FACE_UNLOCK_SOCKET_PATH="$socket_path" "$socket_client" auth 2>&1 || true)"
-echo "$auth_output"
-if ! python3 -c 'import json,sys; r=json.load(sys.stdin); sys.exit(0 if r.get("status")=="ok" and r.get("op")=="auth" and r.get("reason")=="matched" and r.get("camera_released") is True else 1)' <<<"$auth_output"; then
-  echo "ERROR: live validation failed."
-  echo "PAM was not changed. Check camera lighting, enrollment, and service logs."
-  exit 1
-fi
-validation_pending=false
-
-echo
-echo "Live CPU authentication passed and the camera was released."
-echo "Hyprlock 0.9.8+ can start PAM automatically when native fingerprint auth is off."
-echo "Use a current Hyprlock release for its session-lock startup fixes."
-echo "The next step prints an exact diff, backup path, and rollback command."
-read -r -p "Type REVIEW_HYPRLOCK_PAM to continue, or press Enter to stop safely: " pam_answer
-if [[ "$pam_answer" != "REVIEW_HYPRLOCK_PAM" ]]; then
-  echo "Setup complete without PAM changes."
-  echo "Run this review later: $hyprlock_installer"
-  exit 0
-fi
-
-"$hyprlock_installer"
-echo
-read -r -p "After reviewing the dry-run, type APPLY_REVIEWED_HYPRLOCK to enter guarded apply: " apply_answer
-if [[ "$apply_answer" != "APPLY_REVIEWED_HYPRLOCK" ]]; then
-  echo "Setup complete without PAM changes."
-  exit 0
-fi
-
-"$hyprlock_installer" --apply
+echo "Enrollment complete. Authentication remains disabled; PAM was not changed."
+echo "Security hold: evaluate the photo/replay defense before considering activation."
+echo "Use the isolated no-unlock evaluator described in docs/presentation-attack-defense.md."

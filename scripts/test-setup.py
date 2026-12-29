@@ -67,7 +67,7 @@ class SetupConfigTests(unittest.TestCase):
 
 @unittest.skipIf(os.getuid() == 0, "setup intentionally refuses root")
 class SetupFlowTests(unittest.TestCase):
-    def test_validation_failure_and_interruption_disable_auth(self):
+    def test_security_hold_never_authenticates_or_offers_pam(self):
         scripts = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory(prefix="face-unlock-flow-") as directory:
             root = Path(directory)
@@ -93,7 +93,7 @@ class SetupFlowTests(unittest.TestCase):
             executable("scripts/test-socket-client.sh",
                        'if [[ "$1" == ping ]]; then\n'
                        '  printf \'{"status":"ok","op":"ping"}\\n\'\n'
-                       'else\n  printf \'{"status":"fail","op":"auth","reason":"face_missing"}\\n\'\nfi\n')
+                       'else\n  exit 98\nfi\n')
             executable("bin/systemctl", 'printf "%s\\n" "$*" >> "$HOME/service-calls"\n')
             runtime = root / "run"
             runtime.mkdir()
@@ -101,12 +101,16 @@ class SetupFlowTests(unittest.TestCase):
                 endpoint.bind(str(runtime / "face-unlock.sock"))
                 env = dict(os.environ, HOME=str(root / "home"), XDG_RUNTIME_DIR=str(runtime),
                            WAYLAND_DISPLAY="fixture", PATH=str(root / "bin") + os.pathsep + os.environ["PATH"])
-                # EOF at the live-validation prompt exercises the EXIT rollback path.
+                config = root / "home/.config/face-unlock/config.json"
+                config.parent.mkdir(parents=True)
                 for answer in ("SETUP_FACE_UNLOCK\n\n", "SETUP_FACE_UNLOCK\n"):
+                    config.write_text('{"authentication_enabled":true,"presentation_model_path":"/fixture/model.onnx"}')
                     result = subprocess.run([str(root / "scripts/face-unlock-setup.sh"), "--camera", "2"],
                                             input=answer, text=True, capture_output=True, env=env, timeout=10)
-                    self.assertNotEqual(result.returncode, 0)
-                    payload = json.loads((root / "home/.config/face-unlock/config.json").read_text())
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn("Authentication remains disabled", result.stdout)
+                    self.assertNotIn("Live CPU authentication passed", result.stdout)
+                    payload = json.loads(config.read_text())
                     self.assertFalse(payload["authentication_enabled"], result.stdout + result.stderr)
                     self.assertEqual(payload["camera_index"], 2)
                 calls = (root / "home/service-calls").read_text()

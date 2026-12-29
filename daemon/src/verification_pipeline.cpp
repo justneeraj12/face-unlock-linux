@@ -24,12 +24,14 @@ DiagnosticVerificationPipeline::DiagnosticVerificationPipeline(
   FaceDetector& detector,
   EmbeddingFunction embedding_function,
   const FaceProfile& profile,
-  FrameQualityPolicy quality_policy
+  FrameQualityPolicy quality_policy,
+  PresentationVerifier* presentation_verifier
 ) :
     detector_(detector),
     embedding_function_(std::move(embedding_function)),
     profile_(profile),
-    quality_policy_(quality_policy) {
+    quality_policy_(quality_policy),
+    presentation_verifier_(presentation_verifier) {
   if (!embedding_function_) {
     throw std::runtime_error("embedding function is required");
   }
@@ -58,6 +60,18 @@ DiagnosticVerificationResult DiagnosticVerificationPipeline::evaluate(
       result.reason = result.quality.reason;
       result.total_ms = milliseconds(total_started, Clock::now());
       return result;
+    }
+
+    if (presentation_verifier_ != nullptr) {
+      result.presentation = presentation_verifier_->evaluate(frame, detections.boxes.front());
+      if (result.presentation.verdict != PresentationVerdict::Live) {
+        result.status = "rejected";
+        result.reason = result.presentation.verdict == PresentationVerdict::Spoof ?
+          "presentation_rejected" : result.presentation.verdict == PresentationVerdict::Uncertain ?
+          "presentation_uncertain" : "presentation_check_error";
+        result.total_ms = milliseconds(total_started, Clock::now());
+        return result;
+      }
     }
 
     const auto embedding_started = Clock::now();

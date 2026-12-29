@@ -30,6 +30,8 @@ void validate_policy(const AuthenticationPolicy& policy) {
       policy.maximum_candidates > 10 ||
       policy.required_matches < 1 ||
       policy.required_matches > policy.maximum_candidates ||
+      policy.maximum_attempts < 1 || policy.maximum_attempts > 3 ||
+      policy.attempt_window_ms < 20 || policy.attempt_window_ms > 1000 ||
       policy.total_timeout_ms < 500 ||
       policy.total_timeout_ms > 5000 ||
       policy.capture_window_ms < 100 ||
@@ -50,14 +52,18 @@ AuthenticationController::AuthenticationController(
   FaceEmbedder* embedder,
   FaceProfileLoader profile_loader,
   AuthenticationPolicy policy,
-  const FrameQualityPolicy& quality_policy
+  const FrameQualityPolicy& quality_policy,
+  PresentationVerifier* presentation_verifier,
+  std::function<void(int, const std::string&)> progress
 ) :
     camera_(camera),
     detector_(detector),
     embedder_(embedder),
     profile_loader_(std::move(profile_loader)),
     policy_(policy),
-    quality_policy_(quality_policy) {
+    quality_policy_(quality_policy),
+    presentation_verifier_(presentation_verifier),
+    progress_(std::move(progress)) {
   validate_policy(policy_);
   if (!profile_loader_) {
     throw std::runtime_error("face profile loader is required");
@@ -85,6 +91,9 @@ AuthenticationResult AuthenticationController::authenticate() {
   if (embedder_ == nullptr) {
     return finish("recognizer_unavailable", false);
   }
+  if (presentation_verifier_ == nullptr) {
+    return finish("presentation_check_unavailable", false);
+  }
 
   FaceProfile profile;
   try {
@@ -106,7 +115,8 @@ AuthenticationResult AuthenticationController::authenticate() {
       return embedder_->align_and_embed(frame, detection);
     },
     profile,
-    quality_policy_
+    quality_policy_,
+    presentation_verifier_
   );
 
   const CameraLeaseStartResult lease = camera_->start(
@@ -133,6 +143,30 @@ AuthenticationResult AuthenticationController::authenticate() {
 
   unsigned long long last_frame_number = 0;
   std::string last_rejection = "no_qualified_frame";
+  int attempt_candidates = 0;
+  int attempt_matches = 0;
+  auto attempt_started = Clock::now();
+  bool first_frame_seen = false;
+  result.attempts_used = 1;
+  std::string displayed_reason;
+  auto progress = [&](const std::string& reason) {
+    result.last_scan_reason = reason;
+    if (reason == displayed_reason) return;
+    displayed_reason = reason;
+    // Status is informational, not an authentication input.
+    try { if (progress_) progress_(result.attempts_used, reason); } catch (...) {}
+  };
+  progress("scanning");
+  auto next_attempt = [&]() {
+    if (result.attempts_used >= policy_.maximum_attempts) return false;
+    ++result.attempts_used;
+    attempt_candidates = 0;
+    attempt_matches = 0;
+    attempt_started = Clock::now();
+    displayed_reason.clear();
+    progress("scanning");
+    return true;
+  };
 
   while (elapsed_ms(started, Clock::now()) < policy_.total_timeout_ms) {
     const CameraLeaseStatus camera_status = camera_->status();
@@ -149,6 +183,12 @@ AuthenticationResult AuthenticationController::authenticate() {
       close_camera("authentication_camera_lease_ended");
       return finish(last_rejection, false);
     }
+    if (first_frame_seen && elapsed_ms(attempt_started, Clock::now()) >= policy_.attempt_window_ms) {
+      if (!next_attempt()) {
+        close_camera("authentication_attempt_limit");
+        return finish(result.camera_released ? "attempt_limit_reached" : "camera_release_timeout", false);
+      }
+    }
 
     cv::Mat frame;
     unsigned long long frame_number = 0;
@@ -161,6 +201,10 @@ AuthenticationResult AuthenticationController::authenticate() {
       continue;
     }
     last_frame_number = frame_number;
+    if (!first_frame_seen) {
+      first_frame_seen = true;
+      attempt_started = Clock::now();
+    }
 
     const DiagnosticVerificationResult candidate = pipeline.evaluate(frame);
     // Inference cannot be interrupted, but an overdue result must never unlock.
@@ -176,19 +220,33 @@ AuthenticationResult AuthenticationController::authenticate() {
     }
     if (!candidate.score_available) {
       last_rejection = candidate.reason;
+      progress(last_rejection);
+      // A rejected/failed presentation check is never retried as plain identity
+      // matching. Uncertain observations may use the remaining bounded window.
+      if (candidate.reason == "presentation_rejected" ||
+          candidate.reason == "presentation_check_error" || candidate.reason == "pipeline_error") {
+        close_camera("authentication_presentation_failed");
+        return finish(candidate.reason, false);
+      }
       continue;
     }
 
+    // A frame that finished after its scan window cannot contribute to a later
+    // attempt. Inference is synchronous, so check the deadline again afterward.
+    if (elapsed_ms(attempt_started, Clock::now()) >= policy_.attempt_window_ms) continue;
+
     ++result.qualified_candidates;
+    ++attempt_candidates;
     result.best_similarity = std::max(
       result.best_similarity,
       candidate.match.similarity
     );
     if (candidate.match.similarity >= policy_.cosine_threshold) {
       ++result.matched_candidates;
+      ++attempt_matches;
     }
 
-    if (result.matched_candidates >= policy_.required_matches) {
+    if (attempt_matches >= policy_.required_matches) {
       if (!close_camera("authentication_succeeded")) {
         return finish("camera_release_timeout", false);
       }
@@ -197,9 +255,11 @@ AuthenticationResult AuthenticationController::authenticate() {
       }
       return finish("matched", true);
     }
-    if (result.qualified_candidates >= policy_.maximum_candidates) {
-      close_camera("authentication_candidate_limit");
-      return finish("candidate_limit_reached", false);
+    last_rejection = "identity_not_matched";
+    progress(last_rejection);
+    if (attempt_candidates >= policy_.maximum_candidates && !next_attempt()) {
+      close_camera("authentication_attempt_limit");
+      return finish(result.camera_released ? "attempt_limit_reached" : "camera_release_timeout", false);
     }
   }
 
@@ -207,7 +267,7 @@ AuthenticationResult AuthenticationController::authenticate() {
   if (!result.camera_released) {
     return finish("camera_release_timeout", false);
   }
-  return finish(last_rejection, false);
+  return finish("authentication_timeout", false);
 }
 
 const AuthenticationPolicy& AuthenticationController::policy() const {

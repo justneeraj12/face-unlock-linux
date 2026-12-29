@@ -273,6 +273,25 @@ if(OPENCV_IMGPROC_LIBRARY AND OPENCV_OBJDETECT_LIBRARY AND OPENCV_DNN_LIBRARY)
   )
 
   if(TARGET face_unlock_frame_quality)
+    add_library(face_unlock_presentation_check STATIC src/presentation_check.cpp)
+    target_compile_options(face_unlock_presentation_check PRIVATE -Wall -Wextra -Wpedantic)
+    target_include_directories(face_unlock_presentation_check PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${SODIUM_INCLUDE_DIR})
+    target_link_libraries(face_unlock_presentation_check PUBLIC face_unlock_detector ${OPENCV_DNN_LIBRARY} ${SODIUM_LIBRARY})
+    add_executable(face-unlock-presentation-selftest src/presentation_check_selftest.cpp)
+    target_compile_options(face-unlock-presentation-selftest PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+    target_link_libraries(face-unlock-presentation-selftest PRIVATE face_unlock_presentation_check)
+    add_executable(face-unlock-presentation-evaluate src/presentation_evaluate.cpp)
+    target_compile_options(face-unlock-presentation-evaluate PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(face-unlock-presentation-evaluate PRIVATE
+      face_unlock_presentation_check face_unlock_frame_quality face_unlock_camera_lease)
+    install(TARGETS face-unlock-presentation-evaluate RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    if(BUILD_TESTING)
+      add_test(NAME presentation_check COMMAND face-unlock-presentation-selftest)
+      add_test(NAME presentation_evaluator_boundary COMMAND python3
+        ${CMAKE_SOURCE_DIR}/scripts/test-presentation-evaluator.py $<TARGET_FILE:face-unlock-presentation-evaluate>)
+      set_tests_properties(presentation_evaluator_boundary PROPERTIES TIMEOUT 15)
+    endif()
+
     add_library(face_unlock_enrollment_controller STATIC
       src/enrollment_controller.cpp
     )
@@ -344,6 +363,7 @@ if(OPENCV_IMGPROC_LIBRARY AND OPENCV_OBJDETECT_LIBRARY AND OPENCV_DNN_LIBRARY)
     target_link_libraries(face_unlock_verification_pipeline PUBLIC
       face_unlock_frame_quality
       face_unlock_profile
+      face_unlock_presentation_check
     )
 
     add_executable(face-unlock-verification-pipeline-selftest
@@ -405,6 +425,7 @@ endif()
 add_executable(face-unlockd
   src/main.cpp
   src/scan_status.cpp
+  src/auth_session_guard.cpp
 )
 
 add_executable(face-unlock-lock-status src/scan_status_tool.cpp src/scan_status.cpp)
@@ -523,6 +544,11 @@ target_link_libraries(face-unlock-detector-selftest PRIVATE
 )
 
 if(BUILD_TESTING)
+  if(TARGET face_unlock_authentication_controller)
+    add_test(NAME auth_session_guard COMMAND python3 ${CMAKE_SOURCE_DIR}/scripts/test-auth-session-guard.py
+      $<TARGET_FILE:face-unlockd>)
+    set_tests_properties(auth_session_guard PROPERTIES TIMEOUT 15)
+  endif()
   add_executable(face-unlock-scan-status-selftest src/scan_status_selftest.cpp src/scan_status.cpp)
   target_compile_options(face-unlock-scan-status-selftest PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
   add_test(NAME scan_status_publisher COMMAND face-unlock-scan-status-selftest)

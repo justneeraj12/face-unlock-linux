@@ -361,7 +361,7 @@ void EnrollmentWindow::showPrivacy() {
   QMessageBox::information(this, QStringLiteral("Your face data"), QStringLiteral(
     "Camera frames stay in daemon memory. This flow saves no photos or video and uploads nothing.\n\n"
     "The saved profile contains biometric embeddings, encrypted using a local development key. "
-    "That key storage is not production-ready. RGB face matching has no liveness protection.\n\n"
+    "That key storage is not production-ready. Photo-spoof resistance is not validated.\n\n"
     "Enrollment does not enable authentication or change PAM. Keep your password. "
     "Help & settings → Forget face profile removes the profile, manifest, and local key."));
 }

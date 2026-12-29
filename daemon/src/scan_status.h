@@ -3,7 +3,8 @@
 
 namespace face_unlock {
 // Display-only metadata. Neither PAM nor the daemon reads this as authority.
-enum class ScanDisplayState { Scanning, Recognized, Failed, Password };
+enum class ScanDisplayState { Scanning, Recognized, Failed, Password,
+                              ScanningOne, ScanningTwo, ScanningThree, LowLight, Overexposed };
 bool publish_scan_status(const std::string& socket_path, ScanDisplayState state,
                          int lifetime_ms);
 ScanDisplayState scan_result_state(bool authenticated, bool camera_released,

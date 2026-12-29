@@ -2,6 +2,7 @@
 
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 
 #include <opencv2/core.hpp>
@@ -65,6 +66,13 @@ int main() {
     );
     require(!bright.approved && bright.reason == "overexposed",
             "overexposed frame accepted");
+    require(face_unlock::evaluate_frame_quality(checker_frame(0, 180), detections).reason ==
+            "clipped_shadows", "normal mean luma hid clipped shadows");
+    require(face_unlock::evaluate_frame_quality(checker_frame(60, 255), detections).reason ==
+            "clipped_highlights", "normal mean luma hid clipped highlights");
+    auto invalid_type = cv::Mat(300, 320, CV_32FC3, cv::Scalar(100, 100, 100));
+    require(face_unlock::evaluate_frame_quality(invalid_type, detections).reason ==
+            "invalid_frame", "unsupported pixel type accepted");
 
     const auto blurred = face_unlock::evaluate_frame_quality(
       cv::Mat(300, 320, CV_8UC3, cv::Scalar(120, 120, 120)), detections
@@ -103,6 +111,13 @@ int main() {
       invalid_policy_rejected = true;
     }
     require(invalid_policy_rejected, "invalid quality policy accepted");
+    bool nan_rejected = false;
+    try {
+      face_unlock::FrameQualityPolicy invalid;
+      invalid.maximum_dark_fraction = std::numeric_limits<double>::quiet_NaN();
+      (void)face_unlock::evaluate_frame_quality(checker_frame(), detections, invalid);
+    } catch (const std::runtime_error&) { nan_rejected = true; }
+    require(nan_rejected, "NaN quality policy accepted");
 
     std::cout << "quality_gate_single_face_status: ok\n";
     std::cout << "quality_gate_lighting_status: ok\n";

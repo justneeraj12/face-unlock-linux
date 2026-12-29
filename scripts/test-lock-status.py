@@ -33,6 +33,11 @@ class LockStatusTest(unittest.TestCase):
 
     def test_states(self):
         for state, expected in (("scanning", "Scanning for a face…"),
+                                ("scanning_1", "Scanning for a face… 1/3"),
+                                ("scanning_2", "Scanning for a face… 2/3"),
+                                ("scanning_3", "Scanning for a face… 3/3"),
+                                ("low_light", "More light needed · Password available"),
+                                ("overexposed", "Reduce glare · Password available"),
                                 ("recognized", "Face recognized"),
                                 ("failed", "Failed · Enter password to unlock"),
                                 ("password", FALLBACK)):

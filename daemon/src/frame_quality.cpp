@@ -9,6 +9,10 @@ namespace face_unlock {
 namespace {
 
 void validate_policy(const FrameQualityPolicy& policy) {
+  for (double value : {policy.minimum_detection_score, policy.minimum_luma,
+       policy.maximum_luma, policy.minimum_laplacian_variance, policy.minimum_face_area_ratio,
+       policy.maximum_face_area_ratio, policy.maximum_dark_fraction, policy.maximum_bright_fraction})
+    if (!std::isfinite(value)) throw std::runtime_error("non-finite frame quality policy");
   if (policy.minimum_detection_score < 0.0 ||
       policy.minimum_detection_score > 1.0 ||
       policy.minimum_luma < 0.0 ||
@@ -17,7 +21,9 @@ void validate_policy(const FrameQualityPolicy& policy) {
       policy.minimum_laplacian_variance < 0.0 ||
       policy.minimum_face_area_ratio <= 0.0 ||
       policy.maximum_face_area_ratio > 1.0 ||
-      policy.minimum_face_area_ratio >= policy.maximum_face_area_ratio) {
+      policy.minimum_face_area_ratio >= policy.maximum_face_area_ratio ||
+      policy.maximum_dark_fraction < 0 || policy.maximum_dark_fraction > 1 ||
+      policy.maximum_bright_fraction < 0 || policy.maximum_bright_fraction > 1) {
     throw std::runtime_error("invalid frame quality policy");
   }
 }
@@ -51,7 +57,7 @@ FrameQualityResult evaluate_frame_quality(
   validate_policy(policy);
   FrameQualityResult result;
 
-  if (frame.empty() || (frame.channels() != 1 && frame.channels() != 3)) {
+  if (frame.empty() || frame.depth() != CV_8U || (frame.channels() != 1 && frame.channels() != 3)) {
     result.reason = "invalid_frame";
     return result;
   }
@@ -73,8 +79,8 @@ FrameQualityResult evaluate_frame_quality(
   }
   if (detection.x < 0 || detection.y < 0 ||
       detection.w <= 0 || detection.h <= 0 ||
-      detection.x + detection.w > frame.cols ||
-      detection.y + detection.h > frame.rows) {
+      detection.x >= frame.cols || detection.y >= frame.rows ||
+      detection.w > frame.cols - detection.x || detection.h > frame.rows - detection.y) {
     result.reason = "face_box_invalid";
     return result;
   }
@@ -118,6 +124,18 @@ FrameQualityResult evaluate_frame_quality(
   }
   if (result.mean_luma > policy.maximum_luma) {
     result.reason = "overexposed";
+    return result;
+  }
+  // Mean brightness can hide clipped shadows or glare. Check only near-sensor
+  // clipping, not skin color; the provisional limits still need camera/population evaluation.
+  result.dark_fraction = static_cast<double>(cv::countNonZero(gray <= 5)) / gray.total();
+  result.bright_fraction = static_cast<double>(cv::countNonZero(gray >= 250)) / gray.total();
+  if (result.dark_fraction > policy.maximum_dark_fraction) {
+    result.reason = "clipped_shadows";
+    return result;
+  }
+  if (result.bright_fraction > policy.maximum_bright_fraction) {
+    result.reason = "clipped_highlights";
     return result;
   }
 

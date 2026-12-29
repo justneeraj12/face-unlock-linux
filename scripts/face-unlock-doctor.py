@@ -78,6 +78,8 @@ def main():
         "cameras": cameras,
         "camera_opened_by_diagnostics": False,
         "presentation_attack_protection": False,
+        "presentation_check_status": policy.get("presentation_check_status", "not_implemented"),
+        "maximum_scan_attempts": policy.get("maximum_scan_attempts", "legacy_policy"),
     }
     if args.json:
         print(json.dumps(report, indent=2))
@@ -86,6 +88,7 @@ def main():
         print(f"Daemon: {report['daemon_status']} | OpenCV: {report['opencv_version']}")
         print(f"Hyprlock: {report['hyprlock_version']}")
         print(f"Authentication enabled: {report['authentication_enabled']}")
+        print(f"Presentation check: {report['presentation_check_status']} (spoof resistance not validated)")
         print("Profile: " + ", ".join(f"{key}={value}" for key, value in report["profile"].items()))
         for camera in cameras:
             print(f"Camera: /dev/{camera['device']} ({camera['name']})")

@@ -44,6 +44,11 @@ std::string read_scan_status(const std::string& runtime_directory) {
   const long long now_ms = now.tv_sec * 1000LL + now.tv_nsec / 1000000;
   if (expiry <= now_ms || expiry > now_ms + 30000) return fallback;
   if (state == "scanning") return "Scanning for a face…";
+  if (state == "scanning_1") return "Scanning for a face… 1/3";
+  if (state == "scanning_2") return "Scanning for a face… 2/3";
+  if (state == "scanning_3") return "Scanning for a face… 3/3";
+  if (state == "low_light") return "More light needed · Password available";
+  if (state == "overexposed") return "Reduce glare · Password available";
   // Recognition is not confirmation that the compositor unlocked.
   if (state == "recognized") return "Face recognized";
   if (state == "failed") return "Failed · Enter password to unlock";
@@ -68,6 +73,11 @@ bool publish_scan_status(const std::string& socket_path, ScanDisplayState state,
     case ScanDisplayState::Recognized: name = "recognized"; break;
     case ScanDisplayState::Failed: name = "failed"; break;
     case ScanDisplayState::Password: break;
+    case ScanDisplayState::ScanningOne: name = "scanning_1"; break;
+    case ScanDisplayState::ScanningTwo: name = "scanning_2"; break;
+    case ScanDisplayState::ScanningThree: name = "scanning_3"; break;
+    case ScanDisplayState::LowLight: name = "low_light"; break;
+    case ScanDisplayState::Overexposed: name = "overexposed"; break;
   }
   timespec now {};
   if (::clock_gettime(CLOCK_BOOTTIME, &now) != 0) {

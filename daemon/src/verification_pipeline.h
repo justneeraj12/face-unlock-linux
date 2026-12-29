@@ -9,6 +9,7 @@
 #include "face_profile.h"
 #include "frame_quality.h"
 #include "recognizer.h"
+#include "presentation_check.h"
 
 namespace face_unlock {
 
@@ -21,6 +22,7 @@ struct DiagnosticVerificationResult {
   std::string status = "not_evaluated";
   std::string reason = "not_evaluated";
   FrameQualityResult quality;
+  PresentationResult presentation;
   ProfileMatch match;
   bool score_available = false;
   bool authentication_permitted = false;
@@ -36,7 +38,8 @@ public:
     FaceDetector& detector,
     EmbeddingFunction embedding_function,
     const FaceProfile& profile,
-    FrameQualityPolicy quality_policy = FrameQualityPolicy{}
+    FrameQualityPolicy quality_policy = FrameQualityPolicy{},
+    PresentationVerifier* presentation_verifier = nullptr
   );
 
   DiagnosticVerificationResult evaluate(const cv::Mat& frame);
@@ -46,6 +49,7 @@ private:
   EmbeddingFunction embedding_function_;
   const FaceProfile& profile_;
   FrameQualityPolicy quality_policy_;
+  PresentationVerifier* presentation_verifier_;
 };
 
 }  // namespace face_unlock
