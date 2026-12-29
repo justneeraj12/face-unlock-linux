@@ -47,6 +47,8 @@ missing or invalid.
 
 ## Next phase: enrollment validation and polish
 
+- [x] Three-step setup with one instruction and automatic capture
+- [x] Optional text-only lock status; defer decorative animations
 - live camera preview without persisting frames
 - calibrate the provisional held-out consistency floor on consented data
 - calibrated pose and occlusion quality gates

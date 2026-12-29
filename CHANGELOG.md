@@ -6,6 +6,16 @@ This project follows a lightweight changelog format inspired by Keep a Changelog
 
 ## Unreleased
 
+- Replace the enrollment dashboard with Get ready, Scan/check, and Save steps.
+  Move diagnostics, the manual auth test, privacy, and deletion into settings.
+- Remove the pin-field animation from normal setup; retain its developer previews.
+- Handle late replies after cancel and asynchronous window-close safely. Require
+  explicit camera-release acknowledgement; report slow camera closure honestly.
+- Add an optional Hyprlock-native text label and tiny native status reader.
+  Display scanning, recognized, failed, or password fallback without camera access
+  or unlock authority. Installed PAM and locker configuration remain untouched.
+- Add guided-widget, cancellation, camera-release, status-file, and fallback tests.
+
 ## v0.2.0-beta.2 - 2026-12-28
 
 ### Release delivery

@@ -404,7 +404,12 @@ endif()
 
 add_executable(face-unlockd
   src/main.cpp
+  src/scan_status.cpp
 )
+
+add_executable(face-unlock-lock-status src/scan_status_tool.cpp src/scan_status.cpp)
+target_compile_options(face-unlock-lock-status PRIVATE -Wall -Wextra -Wpedantic)
+install(TARGETS face-unlock-lock-status RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 target_compile_options(face-unlockd PRIVATE
   -Wall
@@ -518,6 +523,12 @@ target_link_libraries(face-unlock-detector-selftest PRIVATE
 )
 
 if(BUILD_TESTING)
+  add_executable(face-unlock-scan-status-selftest src/scan_status_selftest.cpp src/scan_status.cpp)
+  target_compile_options(face-unlock-scan-status-selftest PRIVATE -Wall -Wextra -Wpedantic -UNDEBUG)
+  add_test(NAME scan_status_publisher COMMAND face-unlock-scan-status-selftest)
+  add_test(NAME scan_status_reader COMMAND python3 ${CMAKE_SOURCE_DIR}/scripts/test-lock-status.py
+    $<TARGET_FILE:face-unlock-lock-status> $<TARGET_FILE:face-unlockd>)
+  set_tests_properties(scan_status_reader PROPERTIES TIMEOUT 15)
   add_test(
     NAME crypto_selftest
     COMMAND face-unlock-crypto-selftest

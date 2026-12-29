@@ -1,7 +1,8 @@
 # Beta delivery checklist
 
 This tracks the requested product experience against the implementation in
-v0.2.0-beta.2. A green build is not an accuracy or spoof-resistance evaluation.
+v0.2.0-beta.2 plus development changes explicitly marked below. A green build
+is not an accuracy or spoof-resistance evaluation.
 
 | Requested feature | Delivery |
 |---|---|
@@ -10,11 +11,13 @@ v0.2.0-beta.2. A green build is not an accuracy or spoof-resistance evaluation.
 | GUI guided head turns and progress | Five poses, user-relative pitch calibration, rolling camera lease, quality rejection, held-out validation and encrypted commit. |
 | Learn the enrolled user | Builds a multi-pose embedding profile from pretrained models. Does not fine-tune the neural network or save enrollment video. |
 | Local privacy and Forget Me | Frames remain in daemon memory; GUI receives pose/quality metadata; confirmed deletion removes profile, manifest and development key. |
-| Lightweight Nocturne pin-field animation | Qt raster renderer, 20 FPS active, stopped while idle/hidden, reduced motion, red error state. |
+| Simple guided UI (development) | Get ready, scan/check, explicit save. Diagnostics and deletion in settings; confirmed camera release; no normal animation timer. |
+| Lightweight Nocturne pin-field animation | Deferred by request. Existing renderer is a developer preview only on the development branch. |
 | Resemblance to the actual user's face | Current relief is procedural and follows measured yaw/pitch. It is not a reconstruction of the user's facial geometry. |
 | Fast camera close and bounded retries | Camera closes before success; two-frame agreement, three qualified candidates per attempt, three failed requests then 30-second cooldown. Quality failures do not count as identity mismatches. |
 | Hyprland unlock on lock appearance | Hyprlock 0.9.8+ starts PAM automatically when native fingerprint auth is off. Guarded PAM setup ships; live locker/password/suspend testing still required. |
-| Animated scanner on the lock surface | Pending native Hyprlock rendering integration. The enrollment window is not a lock surface. |
+| Plain lock status (development) | Optional Hyprlock-native text label: scanning, face recognized, failed, password fallback. Display-only; never an unlock authority. Not applied to the installed locker. |
+| Animated scanner on the lock surface | Deferred. The enrollment window is not a lock surface. |
 | Dynamic low-light screen illumination while locked | Pending native lock-surface integration with cancellation and brightness restoration. Policy tests exist; no screen brightness is changed by this beta. |
 | Immediate cancellation when typing a password | Pending locker-to-daemon input notification. PAM attempts remain bounded and fall through to the password stack. |
 | Restart/log-out login | Not provided by the per-user daemon. Pre-login requires a separate privileged service and greeter design. |

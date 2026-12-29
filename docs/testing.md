@@ -97,9 +97,18 @@ temporary fixture. It verifies the fixture is byte-for-byte unchanged.
 `model_selection` verifies OpenCV 4.6 and 4.10 choices plus explicit and
 invalid selection overrides without accessing the network.
 
-GUI-enabled builds add `gui_enrollment_json` and `gui_scanner_widget`. The
-scanner test renders offscreen with a fixed animation phase and requires no
-camera or display server.
+GUI-enabled builds add `gui_guided_setup`, `gui_async_client`,
+`gui_enrollment_json`, and `gui_scanner_widget`. The guided test clicks the real
+widgets against a fake daemon, including consent, explicit save/retry, late
+replies after cancel, camera-release failure/retry, and window close. The old
+scanner remains a developer-only renderer. All GUI tests run camera-free.
+
+`scan_status_publisher` covers private atomic publication, safe state mapping,
+third-failure fallback, and rejection of development or unreleased-camera success.
+`scan_status_reader` covers fixed labels, expiry, malformed/oversized files,
+permissions, symlinks, FIFO refusal, and a disabled-daemon integration check.
+`enrollment_controller` checks that slow camera closure cannot report successful
+cancellation until release is confirmed.
 
 ## CI
 

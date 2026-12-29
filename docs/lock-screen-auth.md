@@ -4,7 +4,9 @@ This document defines the bounded authentication policy intended for a future
 session-locker integration, with Hyprlock as the primary current target. The
 policy controller and on-demand camera lease are implemented and tested.
 Biometric matching is connected to the daemon `auth` operation. Screen
-illumination and automatic lock-appearance submission are not connected yet.
+illumination is not connected. Automatic PAM startup depends on the reviewed
+[Hyprlock configuration](hyprland.md). The development branch also offers an
+optional [plain status label](hyprland.md#simple-status-label); it cannot unlock.
 
 ## Policy
 

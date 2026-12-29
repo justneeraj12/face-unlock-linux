@@ -17,13 +17,13 @@ target.
 > system without presentation-attack protection. This beta has no such protection
 > and its thresholds are not population-calibrated. Keep password fallback.
 
-![Nocturne face-field enrollment scanner](docs/assets/scanner-beta.png)
+![Guided face unlock setup](docs/assets/guided-setup.png)
 
-The Nocturne-inspired scanner is a lightweight Qt raster animation. A complete
-pin field deforms into facial relief and follows the daemon's normalized head
-pose telemetry; camera frames never enter the GUI. Rendering uses precomputed
-points, batched draws, a 20 FPS coarse timer only while enrollment is active,
-and no required GPU API. Set `FACE_UNLOCK_REDUCE_MOTION=1` to disable motion.
+The development UI is now a short guided flow: **Get ready → Scan → Save**.
+One direction at a time, automatic capture, and a separate profile check. Help,
+diagnostics, and deletion are tucked away in settings. The Nocturne colors stay;
+the face animation is deferred. This simpler UI is newer than the published
+v0.2.0-beta.2 package below.
 
 ## Developer beta
 
@@ -45,7 +45,7 @@ inspect it first, download it and run `bash install.sh --dry-run`.
 
 Setup preserves your selected camera and backs up configuration. For an
 external camera, run `face-unlock-setup --camera 1`. Diagnostics are available
-with `face-unlock-doctor`; the GUI's **Test face unlock** button makes a bounded
+with `face-unlock-doctor`; **Help & settings → Test face unlock** makes a bounded
 camera attempt without changing PAM.
 
 Download the package matching the Ubuntu release from
@@ -129,10 +129,10 @@ mindmap
 | IPC | UNIX socket with mode 0600 and peer credential checks |
 | PAM | minimal C IPC client with bounded timeout |
 | Templates | libsodium-encrypted native profiles; development key tooling only |
-| GUI | Qt6 enrollment client with a low-cost dot-matrix scanner, guided poses, quality feedback, commit, and Forget Me |
+| GUI (development) | Three-step Qt6 setup, automatic pose capture, held-out check, explicit save, and settings for diagnostics/deletion |
 | Authentication | fail-closed; two matching frames, three-candidate limit, 2.8 s deadline, camera release before success |
 | Lock screen | guarded Hyprlock PAM integration; automatic PAM startup on 0.9.8+ with native fingerprint auth off; live session testing still required |
-| Lock-screen visuals / low light | enrollment scanner ships; native lock-surface rendering and illumination remain unfinished |
+| Lock-screen visuals / low light | Optional plain Hyprlock status label on the development branch; animations deferred, illumination unfinished |
 | Liveness | not implemented |
 | Packaging | GUI-inclusive Ubuntu 24.04/26.04 packages, checksums, one-command installer, upgrade-aware setup |
 
@@ -393,20 +393,19 @@ Run it:
 
     ./build-gui/gui/face-unlock-enroll
 
-The GUI drives daemon-owned enrollment, automatically collects qualified
-samples, displays pose/quality/latency progress, performs held-out validation,
-commits the encrypted profile after a second confirmation, and implements
-Forget Me. The dot-matrix face grows from a plane into a depth-shaped profile
-as enrollment progresses without receiving or displaying camera frames.
+The GUI shows one head-turn direction and a short quality hint, then performs a
+second consistency check and asks you to save the encrypted profile. Camera
+frames never enter the GUI. See [guided setup](docs/gui.md) for privacy,
+cancellation, and tests.
 
-Render the scanner without a display server:
+Render the setup screen without a display server:
 
     env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen QT_STYLE_OVERRIDE=Fusion \
-      ./build-gui/gui/face-unlock-enroll --render-scanner scanner.png
+      ./build-gui/gui/face-unlock-enroll --render-window setup.png
 
-The visual is ready for a future reviewed Hyprlock-native surface, but an
-ordinary Qt process cannot safely render over a Wayland session lock. Automatic
-Hyprlock unlock remains intentionally unimplemented.
+The optional [Hyprlock status label](docs/hyprland.md#simple-status-label) uses
+the locker's own text surface, not a Qt overlay. It never authenticates or
+unlocks anything. Guarded PAM setup remains a separate, explicit opt-in.
 
 ## Fail-closed authentication flow
 

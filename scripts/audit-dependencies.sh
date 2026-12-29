@@ -59,6 +59,14 @@ gui_bin="$gui_build_dir/gui/face-unlock-enroll"
 
 check_no_disallowed_pam_deps "$pam_module"
 
+if [[ -x "$build_dir/daemon/face-unlock-lock-status" ]]; then
+  status_deps="$(ldd "$build_dir/daemon/face-unlock-lock-status")"
+  if echo "$status_deps" | grep -Ei 'opencv|torch|cuda|cudart|Qt|tensorflow|sodium|python'; then
+    fail "Lock status helper links to a heavy dependency"
+  fi
+  echo "lock_status_dependency_status: ok"
+fi
+
 show_ldd "$daemon_bin"
 show_ldd "$crypto_selftest"
 show_ldd "$template_tool"

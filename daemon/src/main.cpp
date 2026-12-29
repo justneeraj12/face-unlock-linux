@@ -29,6 +29,7 @@
 #include "camera_lease.h"
 #include "detector.h"
 #include "lockscreen_auth.h"
+#include "scan_status.h"
 #include "template_crypto.h"
 
 #ifdef FACE_UNLOCK_HAVE_NATIVE_ENROLLMENT
@@ -1462,6 +1463,9 @@ std::string build_response_for_request(
   }
 
   if (op == "auth") {
+    // Best-effort presentation only. No status-file failure changes auth policy.
+    (void)face_unlock::publish_scan_status(get_socket_path(),
+      face_unlock::ScanDisplayState::Password, 30000);
     if (auth_state == nullptr) {
       return "{\"status\":\"fail\",\"op\":\"auth\",\"reason\":\"auth_state_unavailable\""
         + camera_fields + template_fields + enrollment_fields + key_fields + "}\n";
@@ -1557,6 +1561,8 @@ std::string build_response_for_request(
         + "}\n";
     }
 
+    (void)face_unlock::publish_scan_status(get_socket_path(),
+      face_unlock::ScanDisplayState::Scanning, 4000);
     const face_unlock::AuthenticationResult result =
       authentication_controller->authenticate();
     const bool attempt_consumed =
@@ -1566,6 +1572,11 @@ std::string build_response_for_request(
     } else if (attempt_consumed) {
       (void)auth_state->record_failure_and_remaining();
     }
+
+    const auto display_state = face_unlock::scan_result_state(result.authenticated,
+      result.camera_released, result.reason, auth_state->remaining());
+    (void)face_unlock::publish_scan_status(get_socket_path(), display_state,
+      display_state == face_unlock::ScanDisplayState::Recognized ? 1000 : 30000);
 
     std::ostringstream response;
     response << "{\"status\":\""

@@ -7,6 +7,7 @@ required_scripts=(
   install.sh
   scripts/setup-config.py
   scripts/test-setup.py
+  scripts/test-lock-status.py
   scripts/face-unlock-doctor.py
   scripts/check-docs.sh
   scripts/check-json.sh

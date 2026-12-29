@@ -14,8 +14,8 @@ pipeline:
 - multi-pose profile construction and score-only matching exist in C++ and Python
 - daemon enrollment sessions and encrypted profile commit are implemented
 - the Qt GUI drives consent-gated enrollment and encrypted commit
-- the Qt GUI includes a low-cost Nocturne face-field scanner driven by
-  privacy-safe pose telemetry, with an offscreen test
+- the development Qt GUI has a three-step setup, one pose direction at a time,
+  and settings-only diagnostics; face animations are deferred
 - independent held-out samples gate storage for every pose
 - a conservative matcher requires two matching qualified frames
 - each request is bounded to three qualified candidates and 2.8 seconds
@@ -23,7 +23,7 @@ pipeline:
 - default configuration remains disabled until setup passes a live check
 
 The next release gates are on-device positive/negative testing, threshold
-calibration, presentation-attack evaluation, and native lock-surface visuals.
+calibration, presentation-attack evaluation, and live locker/password validation.
 See the complete [feature delivery checklist](beta-delivery.md).
 
 ## Implemented
@@ -91,7 +91,9 @@ See the complete [feature delivery checklist](beta-delivery.md).
 - decryptability metadata without plaintext output
 - Qt6 consent-gated enrollment controls, asynchronous bounded IPC, automatic sampling,
   pose guidance, quality feedback, and an explicit live authentication test
-- adaptive 20 FPS pin-field scanner that stops its timer while idle or hidden
+- no scanner or animation timer in normal setup; experimental renderer retained as a developer tool
+- explicit camera-release acknowledgement before showing camera-off or successful cancellation
+- optional native Hyprlock text label with short-lived, non-authoritative scan metadata
 - separately confirmed encrypted commit and complete local profile/key Forget Me flow
 - GUI-inclusive CPack Debian packages, desktop launcher, and systemd user service assets
 - interactive `face-unlock-setup` orchestration with rollback-on-validation-failure
@@ -105,7 +107,7 @@ See the complete [feature delivery checklist](beta-delivery.md).
 - liveness or presentation-attack defense
 - production key management
 - production sudo authentication
-- Hyprlock-native scanner/illumination rendering and password-typing cancellation
+- Hyprlock illumination and password-typing cancellation; scanner animation deferred
 - display-manager integration
 - automatic, production-safe PAM configuration
 

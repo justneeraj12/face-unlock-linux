@@ -77,6 +77,9 @@ install(PROGRAMS scripts/face-unlock-doctor.py
   DESTINATION ${CMAKE_INSTALL_BINDIR}
   RENAME face-unlock-doctor)
 
+install(FILES packaging/hyprlock/face-unlock-status.conf
+  DESTINATION ${CMAKE_INSTALL_DATADIR}/face-unlock-linux/hyprlock)
+
 install(DIRECTORY
   packaging/systemd/
   DESTINATION ${CMAKE_INSTALL_DATADIR}/face-unlock-linux/systemd

@@ -45,19 +45,60 @@ therefore run on lock appearance. A failed bounded request falls through to the
 existing password stack. Live verification is still required on the actual
 locker configuration; source inspection is not a substitute for it.
 
-Live scan rendering, password-typing cancellation, and screen illumination need
-a separate native integration. Killing the locker or injecting unlock signals
-is never part of this setup.
-
-The beta enrollment GUI now contains the intended visual language for a future
-lock surface: a dot-matrix profile that grows from a plane into a depth-shaped
-face, a single scan line, and terse local/CPU/private status. It is implemented
-as a reusable low-cost Qt widget, but it is not launched over Hyprlock. Moving
-that visual into the lock surface requires a reviewed Hyprlock-native extension
-or upstream status/rendering API so the compositor remains the authority.
+Password-typing cancellation and screen illumination need a separate native
+integration. Killing the locker or injecting unlock signals is never part of
+this setup. Face animations are deferred; the development branch offers an
+optional plain-text status label instead.
 
 Hyprlock protects an already-running session. Greetd, SDDM, GDM, and other
 login/greeter paths are separate integrations and are not enabled by this work.
+
+## Simple status label
+
+New after beta.2: [face-unlock-status.conf](../packaging/hyprlock/face-unlock-status.conf)
+is an optional snippet for an existing Hyprlock 0.9.8+ configuration. It displays:
+
+- Scanning for a face… during a bounded native authentication request.
+- Face recognized after a native match with confirmed camera release.
+- Failed · Enter password to unlock after a failed scan with attempts remaining.
+- Enter password to unlock when the third qualified failure exhausts the attempt
+  budget, the daemon is unavailable/disabled, or status is absent or expired.
+
+“Face recognized” deliberately does not say “Unlocked”: only Hyprlock knows
+whether the complete PAM stack succeeded. On success it dismisses the lock
+screen immediately; there is no extra success animation or delay.
+
+The three-attempt budget counts qualified failed **requests**, not individual
+frames, and retains its existing 30-second cooldown. Low-quality frames do not
+consume identity attempts. This label neither retries authentication nor forces
+three scans before password entry. A failed PAM face request falls through to
+password immediately, so users can use their password before reaching the limit.
+
+The daemon atomically publishes only a state and boot-clock expiry in a mode-0600
+`$XDG_RUNTIME_DIR/face-unlock-scan-status` file. The native `face-unlock-lock-status`
+helper reads at most 128 bytes and outputs fixed text. It rejects unsafe files,
+symlinks, invalid states, and expired metadata. It opens no socket or camera,
+loads no model, and is never read by PAM or the daemon as authentication input.
+Status is recent daemon activity, not proof that a particular lock session has
+unlocked. Missing metadata safely shows the password instruction.
+
+The helper measured [1.31 ms p50 per launch locally](benchmarks/lock-status-local.md),
+excluding Hyprlock rendering and shell overhead.
+
+The optional snippet runs this small binary once per second through Hyprlock's
+[native command-label support](https://github.com/hyprwm/hyprlock/blob/v0.9.8/src/renderer/widgets/IWidget.cpp).
+This is not a zero-cost or instantaneous event channel: short states may pass
+between updates. Scanning expires after four seconds, recognition after one
+second, and failure/fallback after at most 30 seconds. No animation loop runs.
+
+The next package installs the snippet at
+`/usr/share/face-unlock-linux/hyprlock/face-unlock-status.conf` and the helper at
+`/usr/bin/face-unlock-lock-status`. For a source build, substitute the helper's
+absolute build path in a reviewed copy of the snippet. Adding a `source` line
+to your own locker config is a separate opt-in; the installer does not do it.
+Review position and monitor placement against your existing theme first.
+The label does not install PAM or start face authentication. Live Hyprlock
+rendering and password fallback still need testing on the actual desktop.
 
 ## Read-only planning
 
