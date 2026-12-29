@@ -6,6 +6,15 @@ This project follows a lightweight changelog format inspired by Keep a Changelog
 
 ## Unreleased
 
+## v0.2.0-beta.3 - 2026-12-28
+
+- Add an opt-in 160×120 mirrored enrollment preview over the existing camera
+  lease, with strict RGB payload bounds, no image logging, and clearing on exit.
+- Reject unsafe key/template ownership and permissions, nonregular input files,
+  and symlink profile-parent directories; wipe temporary storage buffers on errors.
+- Disable normal daemon/GUI core dumps and add authenticated-encryption
+  correctness, unsafe-storage, preview, and response-limit regression tests.
+- Show “Failed · Enter password to unlock” after the final unsuccessful scan.
 - Record confirmed local photo acceptance in beta.2 and disable authentication
   on the development machine; do not claim this is fixed by classifier integration.
 - Keep development setup enrollment-only: never enable auth, run an auth test,

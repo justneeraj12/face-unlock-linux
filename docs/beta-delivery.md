@@ -1,7 +1,7 @@
 # Beta delivery checklist
 
 This tracks the requested product experience against the implementation in
-v0.2.0-beta.2 plus development changes explicitly marked below. A green build
+v0.2.0-beta.3. A green build
 is not an accuracy or spoof-resistance evaluation.
 
 | Requested feature | Delivery |
@@ -10,13 +10,13 @@ is not an accuracy or spoof-resistance evaluation.
 | One-command install | Pinned installer selects Ubuntu 24.04/26.04 amd64, verifies package checksum, installs and launches setup. |
 | GUI guided head turns and progress | Five poses, user-relative pitch calibration, rolling camera lease, quality rejection, held-out validation and encrypted commit. |
 | Learn the enrolled user | Builds a multi-pose embedding profile from pretrained models. Does not fine-tune the neural network or save enrollment video. |
-| Local privacy and Forget Me | Frames remain in daemon memory; GUI receives pose/quality metadata; confirmed deletion removes profile, manifest and development key. |
-| Simple guided UI (development) | Get ready, scan/check, explicit save. Diagnostics and deletion in settings; confirmed camera release; no normal animation timer. |
+| Local privacy and Forget Me | Frames remain in memory; GUI receives bounded preview pixels only during enrollment plus pose/quality metadata; confirmed deletion removes profile, manifest and development key. |
+| Simple guided UI | Get ready, scan/check with live preview, explicit save. Diagnostics and deletion in settings; confirmed camera release; no normal animation timer. |
 | Lightweight Nocturne pin-field animation | Deferred by request. Existing renderer is a developer preview only on the development branch. |
 | Resemblance to the actual user's face | Current relief is procedural and follows measured yaw/pitch. It is not a reconstruction of the user's facial geometry. |
-| Fast camera close and bounded retries | Development: one lease, up to three bounded scan windows, two matching frames within one window, then password for the caller's lifetime. Timeout/spoof/error can fall back earlier. |
+| Fast camera close and bounded retries | One lease, up to three bounded scan windows, two matching frames within one window, then password for the caller's lifetime. Timeout/spoof/error can fall back earlier. |
 | Hyprland unlock on lock appearance | Hyprlock 0.9.8+ starts PAM automatically when native fingerprint auth is off. Guarded PAM setup ships; live locker/password/suspend testing still required. |
-| Plain lock status (development) | Optional Hyprlock-native text label: scanning, face recognized, failed, password fallback. Display-only; never an unlock authority. Not applied to the installed locker. |
+| Plain lock status | Optional Hyprlock-native text label: scanning, face recognized, failed, password fallback. Display-only; never an unlock authority. Integration remains an explicit desktop-specific step. |
 | Animated scanner on the lock surface | Deferred. The enrollment window is not a lock surface. |
 | Dynamic low-light screen illumination while locked | Pending native lock-surface integration with cancellation and brightness restoration. Policy tests exist; no screen brightness is changed by this beta. |
 | Immediate cancellation when typing a password | Pending locker-to-daemon input notification. PAM attempts remain bounded and fall through to the password stack. |

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Pinned to the release carrying this installer. No floating 'latest' binary.
-release="v0.2.0-beta.2"
+release="v0.2.0-beta.3"
 dry_run=false
 setup=true
 for argument in "$@"; do
@@ -32,7 +32,7 @@ echo "Release: $release"
 echo "Package: $base/$package"
 echo "Verification: $base/SHA256SUMS"
 echo "Then: sudo apt-get install <verified package>"
-[[ "$setup" == true ]] && echo "Then: face-unlock-setup (interactive enrollment and optional PAM review)"
+[[ "$setup" == true ]] && echo "Then: face-unlock-setup (enrollment only; authentication stays disabled)"
 if [[ "$dry_run" == true ]]; then
   echo "Dry run complete. No downloads or changes."
   exit 0
@@ -64,7 +64,7 @@ expected="$(awk -v name="$package" '$2 == name {print $1}' "$staging/SHA256SUMS"
 actual="$(sha256sum "$staging/$package")"
 [[ "${actual%% *}" == "$expected" ]] || { echo "Package checksum mismatch"; exit 1; }
 [[ "$(dpkg-deb -f "$staging/$package" Package)" == face-unlock-linux ]]
-[[ "$(dpkg-deb -f "$staging/$package" Version)" == 0.2.0~beta2 ]]
+[[ "$(dpkg-deb -f "$staging/$package" Version)" == 0.2.0~beta3 ]]
 [[ "$(dpkg-deb -f "$staging/$package" Architecture)" == amd64 ]]
 chmod 0644 "$staging/$package"
 sudo apt-get install -- "$staging/$package" </dev/tty

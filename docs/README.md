@@ -57,12 +57,12 @@ real biometric authentication.
 | Development key handling | [Key management](key-management.md) |
 | Template CLI | [Template CLI](template-cli.md) |
 | Qt GUI | [GUI](gui.md) |
-| Camera preview design | [GUI camera preview](gui-camera-preview.md) |
+| Enrollment preview and privacy | [GUI camera preview](gui-camera-preview.md) |
 | Brightness assistance | [Brightness assist](brightness-assist.md) |
 
 ## Build, CI, packaging, and releases
 
-Current beta: [release notes](releases/v0.2.0-beta.2.md),
+Current beta: [release notes](releases/v0.2.0-beta.3.md),
 [feature delivery checklist](beta-delivery.md), and
 [local component benchmarks](benchmarks/beta2-local.md).
 

@@ -8,6 +8,18 @@ This project is currently pre-release.
 
 No version is considered production-stable yet.
 
+## Current security hold
+
+A photograph unlocked the installed v0.2.0-beta.2 during local testing on
+2026-12-28. Use password-only unlocking. Newer development code requires an
+experimental presentation classifier, but spoof resistance has not been
+established. Setup now stops after enrollment with authentication disabled.
+See [the incident and evaluation plan](docs/presentation-attack-defense.md).
+
+The per-user daemon and local key file do not protect against a process running
+as that same user, root, or an attacker who obtains both key and template. A
+successful local live-face/photo comparison is not a security certification.
+
 ## Reporting vulnerabilities
 
 Please do not open public GitHub issues for vulnerabilities.
@@ -64,9 +76,15 @@ Face templates should be:
 - never uploaded
 - never silently shared between accounts
 
-Planned storage path:
+Storage path:
 
     ~/.local/share/face-unlock/
+
+Profiles use authenticated libsodium encryption and owner-only files. Runtime
+profile loads reject unsafe ownership/permissions and symlinks. Enrollment
+preview transfers bounded RGB frames to the local GUI only during a consented
+session; frames must never appear in diagnostics, logs, or saved artifacts.
+See [key management](docs/key-management.md) and [preview privacy](docs/gui-camera-preview.md).
 
 ## Logging rules
 

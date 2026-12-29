@@ -11,10 +11,16 @@ Development setup now ends after enrollment with authentication disabled. It
 does not run an auth request or offer PAM activation, even when an experimental
 model was already configured. Published beta.2 setup predates this hold.
 
-The development code now requires an experimental presentation-attack check
+Beta.3 requires an experimental presentation-attack check
 before identity matching. It has unit tests and a CPU inference benchmark, but
 **no measured local spoof-rejection or population-level accuracy yet**. Do not
 enable it for routine unlocking based on those engineering tests.
+
+A consented five-second live-face observation produced 3 live and 23 uncertain
+frames at the provisional threshold. That is a usability warning, not an
+acceptance-rate estimate. Thresholds were not relaxed; the reported photo still
+needs evaluation against the replacement classifier. See the
+[local observation](benchmarks/presentation-local.md#consented-live-face-observation).
 
 ## Authentication path
 

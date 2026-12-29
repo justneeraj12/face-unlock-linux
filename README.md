@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/justneeraj12/face-unlock-linux?include_prereleases)](https://github.com/justneeraj12/face-unlock-linux/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Ubuntu%2024.04%20%7C%2026.04-orange.svg)](docs/development-setup.md)
-[![Status](https://img.shields.io/badge/status-v0.2.0--beta.2-yellow.svg)](docs/project-status.md)
+[![Status](https://img.shields.io/badge/status-v0.2.0--beta.3-yellow.svg)](docs/project-status.md)
 
 CPU-first, local-only face recognition infrastructure for Linux.
 
@@ -14,33 +14,32 @@ drivers, or cloud services. Intel and AMD laptop CPUs are the primary runtime
 target.
 
 > Security hold: a photograph unlocked the installed beta.2 during local testing.
-> Face authentication on the development machine is now disabled. Development
-> code adds an experimental CPU anti-spoof check, but its effectiveness is not
+> Face authentication on the development machine is now disabled. Beta.3
+> adds an experimental CPU anti-spoof check, but its effectiveness is not
 > validated. Use password-only unlocking; do not treat this beta as a strong
 > authentication factor. [Incident and evaluation plan](docs/presentation-attack-defense.md).
 
 ![Guided face unlock setup](docs/assets/guided-setup.png)
 
-The development UI is now a short guided flow: **Get ready → Scan → Save**.
-One direction at a time, automatic capture, and a separate profile check. Help,
+The UI is a short guided flow: **Get ready → Scan → Save**.
+One direction at a time, a live mirrored preview, automatic capture, and a separate profile check. Help,
 diagnostics, and deletion are tucked away in settings. The Nocturne colors stay;
-the face animation is deferred. This simpler UI is newer than the published
-v0.2.0-beta.2 package below.
+the face animation is deferred.
 
 ## Developer beta
 
-`v0.2.0-beta.2` includes guided enrollment, encrypted profiles, bounded CPU face
-verification, the Nocturne scanner, and a responsive Qt app. Authentication
-starts disabled. Setup requires a live match before offering a separate PAM
-review. Use Hyprlock 0.9.8+ for automatic PAM startup with its session-lock fixes;
-native fingerprint authentication must be disabled for immediate PAM startup.
+`v0.2.0-beta.3` includes guided enrollment with preview, encrypted profiles,
+three bounded scan windows, and experimental CPU presentation checking.
+Setup ends after enrollment with authentication disabled; it does not offer
+PAM activation. This release is for development, hardware tests, and security
+review—not routine password replacement.
 
 For development-only installation on Ubuntu 24.04 or 26.04 (Intel/AMD x86_64).
-The published beta.2 installer predates this security hold: do not enable its
-face authentication or accept its PAM integration offer.
+Older beta.2 installations must not enable face authentication or accept their
+setup's PAM integration offer. See the [upgrade notes](docs/releases/v0.2.0-beta.3.md).
 
 ```bash
-curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/justneeraj12/face-unlock-linux/v0.2.0-beta.2/install.sh | bash
+curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/justneeraj12/face-unlock-linux/v0.2.0-beta.3/install.sh | bash
 ```
 
 The [installer](install.sh) selects the matching Ubuntu package, checks the
@@ -62,7 +61,7 @@ inspect it, then install it:
 The package installs `face-unlockd`, `face-unlock-enroll`, the desktop launcher,
 the minimal PAM module, and development helpers. It does not download model
 weights, start a service, or modify PAM. Follow the
-[beta release notes](docs/releases/v0.2.0-beta.2.md) for the test flow.
+[beta release notes](docs/releases/v0.2.0-beta.3.md) for the test flow.
 
 ## Product direction
 
@@ -78,7 +77,7 @@ Enrollment does not fine-tune a neural network. Pretrained CPU models process
 many frames, reject poor or duplicate samples, and build a compact user profile
 from normalized embeddings.
 
-Development setup now stops after guided enrollment with authentication disabled.
+Setup stops after guided enrollment with authentication disabled.
 It does not offer PAM activation during the security hold. The published beta.2
 setup predates this restriction and must not be used to enable face unlocking.
 See the [feature delivery checklist](docs/beta-delivery.md) for every requested
@@ -134,10 +133,10 @@ mindmap
 | IPC | UNIX socket with mode 0600 and peer credential checks |
 | PAM | minimal C IPC client with bounded timeout |
 | Templates | libsodium-encrypted native profiles; development key tooling only |
-| GUI (development) | Three-step Qt6 setup, automatic pose capture, held-out check, explicit save, and settings for diagnostics/deletion |
-| Authentication (development) | required experimental anti-spoof gate; up to three bounded scans, then password for that caller's lifetime; 2.8 s overall deadline; camera release before success |
+| GUI | Three-step Qt6 setup, live mirrored preview, automatic pose capture, held-out check, explicit save, and settings for diagnostics/deletion |
+| Authentication | required experimental anti-spoof gate; up to three bounded scans, then password for that caller's lifetime; 2.8 s overall deadline; camera release before success; disabled during security hold |
 | Lock screen | guarded Hyprlock PAM integration; automatic PAM startup on 0.9.8+ with native fingerprint auth off; live session testing still required |
-| Lock-screen visuals / low light | Optional plain Hyprlock status label on the development branch; animations deferred, illumination unfinished |
+| Lock-screen visuals / low light | Optional plain Hyprlock status label; animations deferred, illumination unfinished |
 | Presentation-attack defense | experimental CPU classifier and no-save evaluator implemented; spoof resistance unvalidated; local face authentication disabled |
 | Packaging | GUI-inclusive Ubuntu 24.04/26.04 packages, checksums, one-command installer, upgrade-aware setup |
 

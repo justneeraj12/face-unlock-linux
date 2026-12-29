@@ -20,3 +20,15 @@ This establishes only that the pinned ONNX model executes on this CPU/OpenCV
 combination. It establishes **nothing about genuine-user or spoof accuracy**.
 Face authentication remains disabled on the development machine after the
 reported photo acceptance. See the [evaluation protocol](../presentation-attack-defense.md).
+
+## Consented live-face observation
+
+A five-second no-save run on the same machine, labelled `bona_fide`, `indoor`,
+`usual`, produced 26 classifier observations: 3 live and 23 uncertain. Inference
+was 4.44 ms p50 / 5.81 ms p95, and camera release was confirmed. The evaluator
+cannot authenticate and did not read an enrollment profile.
+
+This is one short, correlated observation, not a genuine acceptance rate. It
+exposes a usability concern at the provisional threshold; the threshold was not
+lowered. The replacement classifier has not yet been tested against the photo
+that unlocked beta.2. Activation remains on hold.

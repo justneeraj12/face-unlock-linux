@@ -1,7 +1,7 @@
 # Guided setup
 
-The Qt6 app now presents one instruction at a time. These changes are on the
-development branch after v0.2.0-beta.2; the published beta still has the older UI.
+The Qt6 app presents one instruction at a time. Beta.3 adds a small live mirrored
+preview to help follow the head-turn directions.
 
 ## Flow
 
@@ -17,7 +17,7 @@ flowchart LR
 
 1. **Get ready.** Lighting and positioning guidance, privacy summary, explicit
    consent. The camera stays off until Start face scan is pressed.
-2. **Scan.** One head-turn instruction, one progress bar, and a short quality
+2. **Scan.** One head-turn instruction, a live preview, one progress bar, and a short quality
    hint. Samples are collected automatically. A second pass checks consistency;
    it is not neural-network training. Cancel setup stays available.
 3. **Save.** After the daemon confirms camera release, an explicit Save face
@@ -37,15 +37,18 @@ in developer preview/benchmark commands. Animation work is deferred.
     ./scripts/build-gui.sh
     ./build-gui/gui/face-unlock-enroll
 
-Run `face-unlock-setup` for model installation, daemon setup, live validation,
-and a separate PAM review. The GUI alone does not enable authentication.
+Run `face-unlock-setup` for model installation, daemon setup and enrollment.
+Setup leaves authentication disabled during the security hold; it does not
+offer PAM activation. The GUI alone does not enable authentication.
 Update both GUI and daemon together: the guided flow requires the daemon's
 `camera_released` acknowledgement before reporting camera-off or completing a
 cancellation. An old service must be upgraded/restarted through setup.
 
 ## Privacy and recovery
 
-Frames stay in daemon memory. No photos or video are saved or sent to the GUI.
+Frames stay in memory. During enrollment only, the daemon sends a bounded
+160×120 RGB preview to the GUI; it is never included in diagnostics or saved.
+See [preview limits and privacy](gui-camera-preview.md).
 Committed files remain:
 
     ~/.local/share/face-unlock/template.enc
@@ -54,8 +57,8 @@ Committed files remain:
 
 Forget face profile confirms the exact files, cancels enrollment, and only then
 deletes the profile, manifest and local development key. Deletion is permanent;
-it does not modify password or PAM configuration. RGB face matching still has
-no liveness protection, and key storage is not production-ready.
+it does not modify password or PAM configuration. Experimental presentation
+checking is not validated spoof protection, and key storage is not production-ready.
 
 Cancel and window-close use asynchronous IPC. Late capture/start replies cannot
 restart collection after cancellation. If camera release cannot be confirmed,

@@ -1,11 +1,11 @@
 # Project Status
 
-The current release is v0.2.0-beta.2, with bounded CPU authentication and
-interactive setup. It is not yet
-production-ready biometric authentication.
+The current release is v0.2.0-beta.3, with guided enrollment, live preview,
+bounded CPU authentication and experimental presentation checks. Setup is
+enrollment-only. This is not production-ready biometric authentication.
 
 Security hold, 2026-12-28: the developer reported a photo unlocking beta.2.
-Local authentication is disabled. The development branch now has a required
+Local authentication is disabled. Beta.3 has a required
 experimental CPU presentation gate, three-scan caller-lifetime budget, and
 lighting/appearance evaluation tooling; these have not established spoof
 resistance. See [the incident and test plan](presentation-attack-defense.md).
@@ -20,13 +20,13 @@ pipeline:
 - multi-pose profile construction and score-only matching exist in C++ and Python
 - daemon enrollment sessions and encrypted profile commit are implemented
 - the Qt GUI drives consent-gated enrollment and encrypted commit
-- the development Qt GUI has a three-step setup, one pose direction at a time,
+- the Qt GUI has a three-step setup, a live preview, one pose direction at a time,
   and settings-only diagnostics; face animations are deferred
 - independent held-out samples gate storage for every pose
 - a conservative matcher requires two matching qualified frames
 - each request is bounded to three independent scan windows and 2.8 seconds
 - the camera must close before success is returned
-- development setup leaves authentication disabled during the security hold
+- setup leaves authentication disabled during the security hold
 
 The next release gates are on-device positive/negative testing, threshold
 calibration, presentation-attack evaluation, and live locker/password validation.
