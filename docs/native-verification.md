@@ -25,6 +25,7 @@ A frame is rejected before embedding unless it has:
 - a face box fully inside the frame
 - face area between 4% and 70% of the frame
 - face-region mean luma between 35 and 225
+- no more than 35% near-black pixels (≤5) or 20% near-white pixels (≥250)
 - face-region Laplacian variance of at least 20
 
 These defaults are engineering starting points, not calibrated security
@@ -37,6 +38,10 @@ lighting, eyewear, mobility needs, and camera characteristics.
 and profile scoring. It returns per-stage timings and the best pose similarity.
 It always returns `authentication_permitted=false`; there is deliberately no
 acceptance threshold in this component.
+
+Authentication supplies a required presentation verifier before embedding.
+Score-only diagnostics may omit it and are not spoof-resistance tests. See
+[presentation-attack defense](presentation-attack-defense.md).
 
 The camera-free automated test uses injected detector and embedding functions
 to cover successful scoring, quality rejection before embedding, and pipeline

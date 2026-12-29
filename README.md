@@ -13,9 +13,11 @@ with a guided head-turn flow, and use without depending on CUDA, discrete GPU
 drivers, or cloud services. Intel and AMD laptop CPUs are the primary runtime
 target.
 
-> Developer beta. Native face matching works, but RGB photos/video can spoof a
-> system without presentation-attack protection. This beta has no such protection
-> and its thresholds are not population-calibrated. Keep password fallback.
+> Security hold: a photograph unlocked the installed beta.2 during local testing.
+> Face authentication on the development machine is now disabled. Development
+> code adds an experimental CPU anti-spoof check, but its effectiveness is not
+> validated. Use password-only unlocking; do not treat this beta as a strong
+> authentication factor. [Incident and evaluation plan](docs/presentation-attack-defense.md).
 
 ![Guided face unlock setup](docs/assets/guided-setup.png)
 
@@ -33,7 +35,9 @@ starts disabled. Setup requires a live match before offering a separate PAM
 review. Use Hyprlock 0.9.8+ for automatic PAM startup with its session-lock fixes;
 native fingerprint authentication must be disabled for immediate PAM startup.
 
-From your Ubuntu 24.04 or 26.04 desktop terminal (Intel/AMD x86_64):
+For development-only installation on Ubuntu 24.04 or 26.04 (Intel/AMD x86_64).
+The published beta.2 installer predates this security hold: do not enable its
+face authentication or accept its PAM integration offer.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/justneeraj12/face-unlock-linux/v0.2.0-beta.2/install.sh | bash
@@ -74,8 +78,9 @@ Enrollment does not fine-tune a neural network. Pretrained CPU models process
 many frames, reject poor or duplicate samples, and build a compact user profile
 from normalized embeddings.
 
-The installer opens guided enrollment and live validation. A separate review
-shows the exact Hyprlock PAM diff, backup, and rollback before applying it.
+Development setup now stops after guided enrollment with authentication disabled.
+It does not offer PAM activation during the security hold. The published beta.2
+setup predates this restriction and must not be used to enable face unlocking.
 See the [feature delivery checklist](docs/beta-delivery.md) for every requested
 feature and its current boundary.
 
@@ -130,10 +135,10 @@ mindmap
 | PAM | minimal C IPC client with bounded timeout |
 | Templates | libsodium-encrypted native profiles; development key tooling only |
 | GUI (development) | Three-step Qt6 setup, automatic pose capture, held-out check, explicit save, and settings for diagnostics/deletion |
-| Authentication | fail-closed; two matching frames, three-candidate limit, 2.8 s deadline, camera release before success |
+| Authentication (development) | required experimental anti-spoof gate; up to three bounded scans, then password for that caller's lifetime; 2.8 s overall deadline; camera release before success |
 | Lock screen | guarded Hyprlock PAM integration; automatic PAM startup on 0.9.8+ with native fingerprint auth off; live session testing still required |
 | Lock-screen visuals / low light | Optional plain Hyprlock status label on the development branch; animations deferred, illumination unfinished |
-| Liveness | not implemented |
+| Presentation-attack defense | experimental CPU classifier and no-save evaluator implemented; spoof resistance unvalidated; local face authentication disabled |
 | Packaging | GUI-inclusive Ubuntu 24.04/26.04 packages, checksums, one-command installer, upgrade-aware setup |
 
 The Qt enrollment flow is connected to the daemon and profiles must pass an

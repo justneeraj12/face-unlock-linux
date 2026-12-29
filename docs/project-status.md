@@ -4,6 +4,12 @@ The current release is v0.2.0-beta.2, with bounded CPU authentication and
 interactive setup. It is not yet
 production-ready biometric authentication.
 
+Security hold, 2026-12-28: the developer reported a photo unlocking beta.2.
+Local authentication is disabled. The development branch now has a required
+experimental CPU presentation gate, three-scan caller-lifetime budget, and
+lighting/appearance evaluation tooling; these have not established spoof
+resistance. See [the incident and test plan](presentation-attack-defense.md).
+
 ## Current focus
 
 The current phase is validating and benchmarking the native CPU authentication
@@ -18,9 +24,9 @@ pipeline:
   and settings-only diagnostics; face animations are deferred
 - independent held-out samples gate storage for every pose
 - a conservative matcher requires two matching qualified frames
-- each request is bounded to three qualified candidates and 2.8 seconds
+- each request is bounded to three independent scan windows and 2.8 seconds
 - the camera must close before success is returned
-- default configuration remains disabled until setup passes a live check
+- development setup leaves authentication disabled during the security hold
 
 The next release gates are on-device positive/negative testing, threshold
 calibration, presentation-attack evaluation, and live locker/password validation.
@@ -42,7 +48,7 @@ See the complete [feature delivery checklist](beta-delivery.md).
 - same-user policy
 - explicit development-only root auth peer policy
 - bounded failed-attempt state
-- 30-second cooldown after three failed biometric requests
+- caller-lifetime reservation prevents repeated scan batches after password fallback
 - deterministic lock-screen policy and on-demand camera lifecycle operations
 - clean signal handling
 
@@ -96,7 +102,7 @@ See the complete [feature delivery checklist](beta-delivery.md).
 - optional native Hyprlock text label with short-lived, non-authoritative scan metadata
 - separately confirmed encrypted commit and complete local profile/key Forget Me flow
 - GUI-inclusive CPack Debian packages, desktop launcher, and systemd user service assets
-- interactive `face-unlock-setup` orchestration with rollback-on-validation-failure
+- interactive `face-unlock-setup` enrollment; auth activation suspended during the security hold
 - pinned one-command Ubuntu installer, release checksums and package-install CI
 - preserved camera/custom settings, configuration backup, interruption rollback
 - read-only `face-unlock-doctor` diagnostics
@@ -104,7 +110,7 @@ See the complete [feature delivery checklist](beta-delivery.md).
 ## Not implemented
 
 - calibrated acceptance thresholds
-- liveness or presentation-attack defense
+- validated liveness or presentation-attack defense (classifier integration is experimental)
 - production key management
 - production sudo authentication
 - Hyprlock illumination and password-typing cancellation; scanner animation deferred

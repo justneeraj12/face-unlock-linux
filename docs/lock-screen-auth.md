@@ -10,43 +10,42 @@ optional [plain status label](hyprland.md#simple-status-label); it cannot unlock
 
 ## Policy
 
-A lock-screen attempt has these defaults:
+A native lock-screen batch has these development defaults. Authentication stays
+disabled on the development machine after confirmed photo acceptance; the
+[experimental presentation gate](presentation-attack-defense.md) is not validated.
 
 | Setting | Default |
 |---|---:|
-| Qualified face candidates | 3 maximum |
+| Scan windows | 3 maximum, 500 ms each |
+| Qualified identity candidates | 3 maximum per window |
+| Matching frames required | 2 within the same window |
 | End-to-end deadline | 2800 ms |
-| Illumination settle time | 200 ms |
-| Low-light luma threshold | 50/255 |
-| Password fallback | Always available |
+| Face-region mean luma | 35–225/255 |
+| Password fallback | After batch; earlier for errors/spoof/deadline |
 
-A frame counts as a candidate only when the integration reports that a frame is
-available, exactly one face is present, and all quality gates pass. Missing,
-blurred, badly exposed, occluded, or ambiguous frames do not consume one of the
-three candidates. The deadline still applies so camera or model failures cannot
-hold the lock screen indefinitely.
+A candidate must pass detection, quality, and the experimental presentation
+check before identity scoring. Rejected quality frames still consume their scan
+window's time. One camera lease spans the batch. A private caller-lifetime
+reservation prevents fresh scan batches on PAM retries and daemon restart; a
+password-start notification does not clear it. A new locker process receives a
+fresh budget. This is not proof of password success or a global account lockout.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> WaitingForFrame
-    WaitingForFrame --> IlluminationRequested: low light
-    IlluminationRequested --> IlluminationSettling: lock screen acknowledges
-    IlluminationSettling --> WaitingForFrame: 200 ms elapsed
-    WaitingForFrame --> WaitingForFrame: no frame or quality rejected
-    WaitingForFrame --> Comparing: one qualified face
-    Comparing --> Unlocked: match and all checks pass
-    Comparing --> WaitingForFrame: mismatch and candidates remain
-    Comparing --> Password: third qualified mismatch
-    WaitingForFrame --> Password: 2800 ms deadline
-    IlluminationRequested --> Password: 2800 ms deadline
-    IlluminationSettling --> Password: 2800 ms deadline
-    WaitingForFrame --> Cancelled: password entry starts
-    IlluminationRequested --> Cancelled: password entry starts
-    IlluminationSettling --> Cancelled: password entry starts
-    Comparing --> Cancelled: password entry starts
+    [*] --> ReserveBatch
+    ReserveBatch --> Password: caller already used batch
+    ReserveBatch --> Scanning: reservation persisted
+    Scanning --> Scanning: fresh frame within window
+    Scanning --> NextScan: window or candidate limit
+    NextScan --> Scanning: fewer than three scans
+    NextScan --> Password: three scans exhausted
+    Scanning --> Password: spoof, error, or total deadline
+    Scanning --> CameraClosed: two matching live-classified frames
+    CameraClosed --> PAMResult: release confirmed before deadline
+    CameraClosed --> Password: release timeout
 ```
 
-## Low-light behavior
+## Planned low-light illumination (not connected)
 
 The daemon must never change display brightness or draw over the lock screen.
 Only the active session-locker component can present a temporary neutral
@@ -72,9 +71,9 @@ The production integration must acquire the camera only for an active
 lock-screen attempt and release it on every terminal path:
 
 - explicit match success
-- three qualified mismatches
+- three scan windows exhausted
 - deadline reached
-- password entry begins
+- password-entry cancellation, when a native locker integration is implemented
 - lock screen closes
 - daemon, model, profile, or camera error
 

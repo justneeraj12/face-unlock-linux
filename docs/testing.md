@@ -163,6 +163,20 @@ The test uses daemon --serve mode and does not require a camera.
 
 ## Lock-screen policy test
 
+The `authentication_controller` test covers three independent scan windows,
+third-window recovery, no cross-window pooling of matches, quality-only deadline
+exhaustion, presentation rejection before embedding, missing verifiers, and
+camera release before success. `auth_session_guard` covers real IPC retries,
+untrusted reset notifications, daemon restart, and a genuinely new caller, with
+temporary profiles/runtime paths and no camera or real PAM access.
+
+`presentation_check` verifies preprocessing and output contracts, not accuracy.
+The [separate evaluator](presentation-attack-defense.md) measures CPU execution
+or consented live observations without unlocking or saving images.
+
+The following legacy illumination state-machine test is a policy scaffold, not
+the native authentication controller or an implemented Hyprlock illumination path.
+
 CTest includes:
 
     lockscreen_auth_policy

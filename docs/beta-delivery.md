@@ -14,14 +14,14 @@ is not an accuracy or spoof-resistance evaluation.
 | Simple guided UI (development) | Get ready, scan/check, explicit save. Diagnostics and deletion in settings; confirmed camera release; no normal animation timer. |
 | Lightweight Nocturne pin-field animation | Deferred by request. Existing renderer is a developer preview only on the development branch. |
 | Resemblance to the actual user's face | Current relief is procedural and follows measured yaw/pitch. It is not a reconstruction of the user's facial geometry. |
-| Fast camera close and bounded retries | Camera closes before success; two-frame agreement, three qualified candidates per attempt, three failed requests then 30-second cooldown. Quality failures do not count as identity mismatches. |
+| Fast camera close and bounded retries | Development: one lease, up to three bounded scan windows, two matching frames within one window, then password for the caller's lifetime. Timeout/spoof/error can fall back earlier. |
 | Hyprland unlock on lock appearance | Hyprlock 0.9.8+ starts PAM automatically when native fingerprint auth is off. Guarded PAM setup ships; live locker/password/suspend testing still required. |
 | Plain lock status (development) | Optional Hyprlock-native text label: scanning, face recognized, failed, password fallback. Display-only; never an unlock authority. Not applied to the installed locker. |
 | Animated scanner on the lock surface | Deferred. The enrollment window is not a lock surface. |
 | Dynamic low-light screen illumination while locked | Pending native lock-surface integration with cancellation and brightness restoration. Policy tests exist; no screen brightness is changed by this beta. |
 | Immediate cancellation when typing a password | Pending locker-to-daemon input notification. PAM attempts remain bounded and fall through to the password stack. |
 | Restart/log-out login | Not provided by the per-user daemon. Pre-login requires a separate privileged service and greeter design. |
-| Daily-use spoof resistance | Not provided. Two-frame matching is not liveness; thresholds and presentation-attack defenses need dataset evaluation and independent review. |
+| Daily-use spoof resistance | Not established. Beta.2 accepted a photo locally; face authentication is disabled. Experimental CPU anti-spoof integration needs held-out evaluation and review. |
 
 ## Release evidence
 

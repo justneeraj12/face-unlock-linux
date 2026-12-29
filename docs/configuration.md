@@ -18,6 +18,7 @@ Example:
       "detector_backend": "noop",
       "detector_model_path": "",
       "recognizer_model_path": "",
+      "presentation_model_path": "",
       "max_auth_attempts": 3,
       "authentication_enabled": false,
       "authentication_threshold": 0.50,
@@ -41,13 +42,9 @@ Example:
 
 ## max_auth_attempts
 
-The maximum authentication attempts setting.
-
-Current status:
-
-- parsed by daemon
-- printed at startup
-- enforced by the in-memory auth retry state
+Legacy development-auth counter, used only with `FACE_UNLOCK_DEV_ALLOW=1`.
+Real native authentication now uses a hard maximum of three scan windows per
+caller-lifetime batch, independent of this setting.
 
 Default:
 
@@ -57,8 +54,8 @@ Allowed range:
 
     1 through 10
 
-After the limit is reached, the counter resets following a 30-second cooldown
-or an explicit password-start/cancel event.
+The legacy development counter has a 30-second cooldown. It is not the native
+authentication/password-fallback policy.
 
 ## Write default config
 
@@ -77,8 +74,9 @@ The config file is written with mode:
 ## Safety
 
 Default auth remains fail-closed because `authentication_enabled` defaults to
-false. The setup flow changes it only after enrollment and disables it again if
-live validation fails.
+false. Development setup now leaves it false after enrollment and never offers
+PAM activation during the security hold. The published beta.2 setup's genuine
+live-match check is not a presentation-attack evaluation.
 
 Development auth is still controlled separately by:
 
@@ -88,21 +86,17 @@ Development auth must never be used as real authentication.
 
 ## Auth attempt enforcement
 
-max_auth_attempts is now enforced by the daemon auth operation.
+One native request runs up to three 500 ms scan windows within the overall
+deadline. Each allows at most three qualified candidates; partial matches do
+not carry into the next window. Quality-only failures still consume time.
+Suspected spoofing, unavailable components, or the overall deadline can cause
+earlier password fallback.
 
-Default:
-
-    3
-
-Behavior:
-
-- qualified non-matching auth requests increment an in-memory counter
-- missing inputs, camera errors, and quality-only failures do not consume it
-- when the counter reaches max_auth_attempts, later auth requests return too_many_attempts
-- successful auth resets the counter
-- password fallback, daemon restart, or the 30-second cooldown resets it
-
-Password fallback remains available throughout.
+A private reservation keyed to the caller's PID and process-start time survives
+daemon restarts and fresh PAM transactions. Password-start notifications cannot
+clear it. The next lock process receives a fresh budget; this is not a global
+account lockout or a password-success verifier. See
+[the security boundary](presentation-attack-defense.md#authentication-path).
 
 ## CPU budget
 
@@ -127,6 +121,16 @@ three qualified frames. The shipped setup uses 2800 ms and two matches.
 These values are development defaults, not measured false-accept or
 presentation-attack guarantees. Do not lower the threshold for a release
 without a documented calibration dataset and threat review.
+
+## presentation_model_path
+
+Optional absolute path to the exact pinned experimental `anti-spoof-mn3` ONNX
+artifact. It is empty by default and normal setup does not download or configure
+it. Native authentication refuses to open the camera without a usable
+presentation verifier. Do not use this setting to re-enable daily unlocking:
+model execution is tested, but attack resistance and appearance tolerance are
+not validated. Use the isolated [evaluation tool](presentation-attack-defense.md)
+while leaving `authentication_enabled` false.
 
 ## detector_backend
 

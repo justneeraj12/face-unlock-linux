@@ -4,6 +4,11 @@ Hyprland is the primary desktop-integration development target on Ubuntu 26.04.
 The core daemon, Qt enrollment app, encrypted profiles, and PAM client remain
 desktop-independent.
 
+Security hold, 2026-12-28: after successful live unlocking, a photograph also
+unlocked the development laptop. Face authentication was disabled in user
+configuration without changing PAM. Keep password-only unlocking while the
+[experimental defense is evaluated](presentation-attack-defense.md).
+
 ## Verified development environment
 
 The compatibility baseline currently exercised locally is:
@@ -29,9 +34,11 @@ The safe proposed addition is placed before that fallback:
     auth sufficient pam_face_unlock.so timeout_ms=4000
     auth include login
 
-A failed face request therefore continues to the existing password stack. The
-setup command offers this guarded change only after a live match; it still
-prints the exact diff and requires typed confirmations.
+A failed face request therefore continues to the existing password stack.
+Published beta.2 setup offered this change after a genuine-face match, which
+was insufficient security evidence. Development setup now leaves auth disabled
+and does not offer PAM activation. The separate guarded tools still print exact
+diffs and require typed confirmations; do not use them to bypass the security hold.
 
 Hyprlock's PAM behavior changed after the original 0.9.2 integration notes.
 In [0.9.8's PAM implementation](https://github.com/hyprwm/hyprlock/blob/v0.9.8/src/auth/Pam.cpp),
@@ -58,21 +65,23 @@ login/greeter paths are separate integrations and are not enabled by this work.
 New after beta.2: [face-unlock-status.conf](../packaging/hyprlock/face-unlock-status.conf)
 is an optional snippet for an existing Hyprlock 0.9.8+ configuration. It displays:
 
-- Scanning for a face… during a bounded native authentication request.
+- Scanning for a face… 1/3, 2/3, or 3/3 during a bounded native request.
+- More light needed or Reduce glare when the quality gate rejects exposure.
 - Face recognized after a native match with confirmed camera release.
-- Failed · Enter password to unlock after a failed scan with attempts remaining.
-- Enter password to unlock when the third qualified failure exhausts the attempt
-  budget, the daemon is unavailable/disabled, or status is absent or expired.
+- Enter password to unlock after the scan batch, any terminal error/spoof
+  rejection, or when the daemon is unavailable/disabled or status is absent.
 
 “Face recognized” deliberately does not say “Unlocked”: only Hyprlock knows
 whether the complete PAM stack succeeded. On success it dismisses the lock
 screen immediately; there is no extra success animation or delay.
 
-The three-attempt budget counts qualified failed **requests**, not individual
-frames, and retains its existing 30-second cooldown. Low-quality frames do not
-consume identity attempts. This label neither retries authentication nor forces
-three scans before password entry. A failed PAM face request falls through to
-password immediately, so users can use their password before reaching the limit.
+Development authentication performs up to three bounded scan windows in one PAM
+request, using one camera lease. The entire request remains bounded to 2.8 s by
+default. A suspected spoof, error, or deadline can fall back earlier. Following
+failure, subsequent PAM requests from that Hyprlock process require password;
+there is no cooldown that reopens the camera. The reservation survives daemon
+restart. Only a new caller process gets a new budget. This display-only label
+does not initiate authentication or implement password-typing cancellation.
 
 The daemon atomically publishes only a state and boot-clock expiry in a mode-0600
 `$XDG_RUNTIME_DIR/face-unlock-scan-status` file. The native `face-unlock-lock-status`
@@ -116,10 +125,11 @@ After explicit approval, the Hyprlock-only PAM addition was installed with a
 root-owned backup. `pamtester -v hyprlock USER authenticate` then succeeded without
 password input, and the camera was again confirmed closed.
 
-This is not yet a full lock-screen acceptance result: real Hyprlock rendering,
-face unlock, and password fallback still need a user-driven lock/unlock test.
-Theme installation alone does not enable face authentication. These functional
-checks do not establish spoof resistance; presentation-attack protection is absent.
+The developer subsequently reported successful real lock-screen unlocking, then
+photo acceptance. Authentication is now disabled; the historical functional
+success must not be interpreted as security validation. The replacement
+presentation classifier and scan-budget logic have automated tests, not a new
+live lock-screen acceptance result. Theme installation alone does not enable auth.
 
 ## Read-only planning
 
@@ -176,9 +186,9 @@ Safe today:
 - inspect the Hyprlock PAM plan
 - run fixture-only dry-run tests
 
-Configured locally, still awaiting a real lock-screen acceptance test:
+Configured locally but disabled after photo acceptance:
 
-- automatic Hyprlock face unlocking and password fallback
+- the optional Hyprlock face PAM line; password fallback remains active
 
 Not enabled by this integration:
 

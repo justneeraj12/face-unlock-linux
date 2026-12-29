@@ -6,6 +6,19 @@ This project follows a lightweight changelog format inspired by Keep a Changelog
 
 ## Unreleased
 
+- Record confirmed local photo acceptance in beta.2 and disable authentication
+  on the development machine; do not claim this is fixed by classifier integration.
+- Keep development setup enrollment-only: never enable auth, run an auth test,
+  or offer PAM activation during the security hold, even with an existing model path.
+- Limit native authentication to three independent scan windows in one camera
+  lease, then require password for the caller's lifetime, including PAM retries
+  and daemon restarts. Password-start messages cannot reset that budget.
+- Require a pinned experimental CPU presentation classifier before identity
+  matching; missing models, invalid outputs, and suspected spoofs fail closed.
+- Add clipping-aware lighting quality checks, clear light/glare/password status,
+  and a consent-gated no-save evaluator with lighting and appearance labels.
+- Document model provenance, license-review gap, CPU execution measurements,
+  and the held-out spoof/appearance evaluation required before activation.
 - Fix Ubuntu 26.04 user-service startup failing with 218/CAPABILITIES when
   ProtectKernelModules is combined with NoNewPrivileges; retain NoNewPrivileges
   and add a real user-manager sandbox smoke test using a camera-free command.

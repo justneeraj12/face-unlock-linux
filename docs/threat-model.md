@@ -98,12 +98,17 @@ Threat:
 
 An attacker presents a photo or video to the camera.
 
-Mitigations planned:
+Beta.2 accepted a photograph in local testing on 2026-12-28. Local face
+authentication was disabled; password authentication remains available.
+Development code requires an experimental CPU presentation classifier, but its
+spoof resistance has not been evaluated. Multi-frame identity agreement,
+landmarks, inferred depth, and blinking are not proof of a live person.
+See the [incident and evaluation protocol](presentation-attack-defense.md).
 
-- liveness heuristics
-- multi-frame checks
-- blink/head movement challenge optional
-- depth/IR support optional if hardware exists
+The three-scan policy is reserved per socket-caller process lifetime, including
+repeated PAM transactions and daemon restarts. A new process gets a new budget.
+This does not protect against same-UID code deleting the reservation or replacing
+the daemon; it must not be described as a machine-wide biometric lockout.
 
 ## Denial of service
 

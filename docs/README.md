@@ -35,6 +35,7 @@ developers to the detailed design and safety documents.
 |---|---|
 | Security policy | [SECURITY.md](../SECURITY.md) |
 | Threat model | [Threat model](threat-model.md) |
+| Photo incident, experimental defense, and appearance testing | [Presentation-attack defense](presentation-attack-defense.md) |
 | Lock-screen policy | [Lock-screen authentication](lock-screen-auth.md) |
 | Hyprland and Hyprlock | [Desktop integration boundary](hyprland.md) |
 | PAM rules | [PAM safety](pam-safety.md) |
