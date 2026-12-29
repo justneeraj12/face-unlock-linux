@@ -1306,6 +1306,7 @@ std::string enrollment_response(
            << face_unlock::enrollment_state_name(result.enrollment.state)
            << "\",\"progress_percent\":"
            << result.enrollment.progress_percent
+           << ",\"camera_released\":" << (result.camera_released ? "true" : "false")
            << ",\"accepted_samples\":"
            << result.enrollment.accepted_samples
            << ",\"validation_progress_percent\":"

@@ -39,6 +39,17 @@ public:
   void close() override {}
 };
 
+class SlowCloseCamera final : public face_unlock::CameraSource {
+public:
+  bool open(int) override { return true; }
+  bool read(cv::Mat& frame) override {
+    frame = cv::Mat::zeros(100, 100, CV_8UC3);
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    return true;
+  }
+  void close() override { std::this_thread::sleep_for(std::chrono::milliseconds(700)); }
+};
+
 class FakeDetector final : public face_unlock::FaceDetector {
 public:
   std::string backend_name() const override { return "yunet"; }
@@ -167,6 +178,7 @@ int main() {
     }
     const auto ready = controller.status();
     require(ready.enrollment.state == face_unlock::EnrollmentState::Ready &&
+            ready.camera_released &&
             ready.enrollment.progress_percent == 100 &&
             ready.enrollment.validation_progress_percent == 100 &&
             ready.enrollment.validation_samples == 5 &&
@@ -178,7 +190,7 @@ int main() {
 
     const auto committed = controller.commit();
     require(committed.ok && committed.enrollment.state ==
-              face_unlock::EnrollmentState::Committed,
+              face_unlock::EnrollmentState::Committed && committed.camera_released,
             "encrypted enrollment commit failed");
     const auto loaded = face_unlock::load_encrypted_face_profile(paths);
     require(loaded.model_id == "test-sface" && loaded.poses.size() == 5,
@@ -216,6 +228,19 @@ int main() {
     require(!failed_status.ok && failed_status.enrollment.state ==
               face_unlock::EnrollmentState::Cancelled,
             "camera failure did not erase the enrollment session");
+
+    face_unlock::CameraLeaseManager slow_camera(0, camera_policy,
+      []() { return std::make_unique<SlowCloseCamera>(); });
+    face_unlock::EnrollmentController slow_controller(&slow_camera, &detector, &embedder,
+      paths, enrollment_policy, 2000);
+    require(slow_controller.start().ok, "slow camera did not start");
+    require(wait_until([&]() { return slow_camera.status().frame_available; }), "slow camera never produced a frame");
+    const auto pending_close = slow_controller.cancel();
+    require(!pending_close.ok && !pending_close.camera_released &&
+      pending_close.reason == "camera_release_not_confirmed", "unconfirmed camera close reported success");
+    require(wait_until([&]() { return slow_camera.status().state == face_unlock::CameraLeaseState::Idle; }), "slow camera failed to close");
+    const auto closed = slow_controller.cancel();
+    require(closed.ok && closed.camera_released, "retry did not confirm camera release");
 
     std::cout << "enrollment_pipeline_status: ok\n";
     std::cout << "enrollment_fresh_frame_status: ok\n";

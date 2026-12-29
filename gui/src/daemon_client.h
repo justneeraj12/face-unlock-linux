@@ -39,6 +39,7 @@ struct EnrollmentSnapshot {
   bool ok = false;
   bool sampleAccepted = false;
   bool keyCreated = false;
+  bool cameraReleased = false;
   QString operation;
   QString reason = QStringLiteral("unavailable");
   QString state = QStringLiteral("idle");

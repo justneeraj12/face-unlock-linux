@@ -317,6 +317,7 @@ EnrollmentSnapshot parseEnrollmentResponse(const QString& response) {
     object.value(QStringLiteral("sample_accepted")).toBool();
   snapshot.keyCreated =
     object.value(QStringLiteral("key_created")).toBool();
+  snapshot.cameraReleased = object.value(QStringLiteral("camera_released")).toBool();
 
   const QJsonArray missing =
     object.value(QStringLiteral("missing_poses")).toArray();

@@ -46,6 +46,9 @@ EnrollmentOperationResult EnrollmentController::result(
   value.ok = ok;
   value.reason = reason;
   value.enrollment = session_.status();
+  const auto camera = camera_ != nullptr ? camera_->status() : CameraLeaseStatus{};
+  value.camera_released = !camera.camera_open &&
+    (camera.state == CameraLeaseState::Idle || camera.state == CameraLeaseState::Failed);
   return value;
 }
 
@@ -202,7 +205,11 @@ EnrollmentOperationResult EnrollmentController::capture() {
     ++center_pitch_samples_;
   }
   if (value.enrollment.state == EnrollmentState::Ready) {
-    (void)camera_->stop("enrollment_ready");
+    value.camera_released = camera_->stop("enrollment_ready").released;
+    if (!value.camera_released) {
+      value.ok = false;
+      value.reason = "camera_release_not_confirmed";
+    }
   }
   return value;
 }
@@ -229,12 +236,15 @@ EnrollmentOperationResult EnrollmentController::status() {
 
 EnrollmentOperationResult EnrollmentController::cancel() {
   const EnrollmentStatus cancelled = session_.cancel();
+  bool released = true;
   if (camera_ != nullptr) {
-    (void)camera_->stop("enrollment_cancelled");
+    released = camera_->stop("enrollment_cancelled").released;
   }
   center_pitch_sum_ = 0.0;
   center_pitch_samples_ = 0;
-  EnrollmentOperationResult value = result(true, "cancelled");
+  EnrollmentOperationResult value = result(released,
+    released ? "cancelled" : "camera_release_not_confirmed");
+  value.camera_released = released;
   value.enrollment = cancelled;
   return value;
 }
@@ -242,6 +252,10 @@ EnrollmentOperationResult EnrollmentController::cancel() {
 EnrollmentOperationResult EnrollmentController::commit() {
   if (session_.status().state != EnrollmentState::Ready) {
     return result(false, "enrollment_not_ready");
+  }
+
+  if (camera_ != nullptr && !camera_->stop("enrollment_commit").released) {
+    return result(false, "camera_release_not_confirmed");
   }
 
   FaceProfile profile;

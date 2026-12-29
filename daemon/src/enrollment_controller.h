@@ -16,6 +16,7 @@ struct EnrollmentOperationResult {
   bool ok = false;
   bool sample_accepted = false;
   bool key_created = false;
+  bool camera_released = false;
   std::string reason = "not_started";
   EnrollmentStatus enrollment;
   PoseSlot pose = PoseSlot::Unknown;

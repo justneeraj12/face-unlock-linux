@@ -1,114 +1,94 @@
-# GUI enrollment app
+# Guided setup
 
-The optional Qt6 app is a same-user client of the daemon enrollment protocol.
-It does not load models or open the camera itself.
+The Qt6 app now presents one instruction at a time. These changes are on the
+development branch after v0.2.0-beta.2; the published beta still has the older UI.
 
-## Current flow
+## Flow
 
 ```mermaid
 flowchart LR
-    Consent[Explicit consent] --> Start[Start enrollment]
-    Start --> Capture[Automatic capture requests]
-    Capture --> Feedback[Pose and quality feedback]
-    Feedback --> Training{Training poses ready?}
-    Training -->|no| Capture
-    Training -->|yes| Validate[Held-out pose checks]
-    Validate -->|retry| Capture
-    Validate -->|all pass| Closed[Daemon closes camera]
-    Closed --> Confirm[Confirm encrypted save]
-    Confirm --> Commit[Commit profile]
+    Ready[Get ready and consent] --> Scan[Follow the head-turn directions]
+    Scan --> Check[Repeat a short check]
+    Check --> Save[Review and save]
+    Save --> Done[Return to setup]
+    Scan --> Cancel[Cancel and close camera]
+    Check --> Cancel
 ```
 
-The app provides:
+1. **Get ready.** Lighting and positioning guidance, privacy summary, explicit
+   consent. The camera stays off until Start face scan is pressed.
+2. **Scan.** One head-turn instruction, one progress bar, and a short quality
+   hint. Samples are collected automatically. A second pass checks consistency;
+   it is not neural-network training. Cancel setup stays available.
+3. **Save.** After the daemon confirms camera release, an explicit Save face
+   profile button authorizes encrypted storage and replacement of any old profile.
+   Done closes the app and returns to the terminal setup flow.
 
-- consent gating
-- automatic capture requests every 300 ms
-- center, left, right, up, and down guidance
-- training/validation progress, accepted-sample count, held-out score, quality reason, luma, sharpness, and latency
-- manual capture and progress refresh controls
-- cancellation with sample erasure
-- explicit confirmation before encrypted commit
-- profile, manifest, and local-key deletion through Forget Me
+The normal screen has no tabs, pose checklist, manual capture controls, metrics
+dashboard, face animation, or animation timer. Help & settings contains privacy,
+diagnostics, an explicit camera authentication test, and Forget face profile.
+Opening the app or refreshing diagnostics never requests authentication.
 
-The GUI does not receive or save camera frames. A live preview remains planned.
+The Nocturne colors remain; the experimental pin-field renderer is retained only
+in developer preview/benchmark commands. Animation work is deferred.
 
-The enrollment surface includes a lightweight Nocturne-style face-field
-scanner. A full rectangular matrix of pins deforms into facial relief instead
-of drawing a detached face mask. The relief follows normalized yaw and pitch
-telemetry already present in enrollment status, while camera frames remain
-inside the daemon.
-
-It is a QPainter raster widget with precomputed geometry, batched depth groups,
-and a coarse 20 FPS timer that runs only during collection or validation. It
-does not use blur, shaders, OpenGL, CUDA, or a discrete GPU. The timer stops
-while idle or hidden. Set `FACE_UNLOCK_REDUCE_MOTION=1` to disable animation.
-
-## Requirements
-
-Build:
+## Run
 
     ./scripts/build-gui.sh
-
-Start a CPU-only enrollment daemon:
-
-    ./build/daemon/face-unlockd \
-      --camera 0 \
-      --detector yunet \
-      --detector-model models/face_detection_yunet.onnx \
-      --recognizer-model models/face_recognition_sface_2021dec.onnx \
-      --daemon
-
-Launch:
-
     ./build-gui/gui/face-unlock-enroll
 
-The daemon must already be running. Missing YuNet, SFace, camera, or socket
-requirements are shown as fail-closed recovery messages.
+Run `face-unlock-setup` for model installation, daemon setup, live validation,
+and a separate PAM review. The GUI alone does not enable authentication.
+Update both GUI and daemon together: the guided flow requires the daemon's
+`camera_released` acknowledgement before reporting camera-off or completing a
+cancellation. An old service must be upgraded/restarted through setup.
 
-## Privacy and storage
+## Privacy and recovery
 
-Committed files are:
+Frames stay in daemon memory. No photos or video are saved or sent to the GUI.
+Committed files remain:
 
     ~/.local/share/face-unlock/template.enc
     ~/.local/share/face-unlock/enrollment.json
     ~/.local/share/face-unlock/template.key
 
-Forget Me first cancels any active enrollment, then asks for confirmation before
-removing all three files. It does not modify PAM, sudo, a display manager, or
-lock-screen configuration.
+Forget face profile confirms the exact files, cancels enrollment, and only then
+deletes the profile, manifest and local development key. Deletion is permanent;
+it does not modify password or PAM configuration. RGB face matching still has
+no liveness protection, and key storage is not production-ready.
 
-The local key file is development key storage, not the final production key
-design.
+Cancel and window-close use asynchronous IPC. Late capture/start replies cannot
+restart collection after cancellation. If camera release cannot be confirmed,
+the app says so and offers a retry; the daemon's bounded lease remains the last
+safeguard if the service becomes unreachable. Saving cannot be undone by closing
+the window after the save request has already reached the daemon.
 
-## Authentication safety
+The window is resizable down to 420×480; the content scrolls when needed. Buttons
+remain outside the scroll area. Keyboard focus, labelled controls, plain text
+status, and a named progress bar are provided. Screen-reader and real-camera
+usability testing are still needed.
 
-Refreshing GUI status does not send an `auth` request because qualified
-non-matches consume retry attempts. Enrollment alone never enables
-authentication; the guarded setup flow changes that setting only after a live
-validation.
+## Lock-screen status
 
-## Tests
+See [Hyprlock integration](hyprland.md#simple-status-label). The optional native
+label displays scan, recognition, failure, or password fallback without an
+overlay window. Only Hyprlock/PAM can unlock; the GUI is never a lock surface.
+After success the desktop appears immediately instead of waiting for an animation.
 
-Run the headless enrollment response parser regression:
+## Tests and previews
 
-    ./build-gui/gui/face-unlock-enroll --self-test-enrollment-json
+    ctest --test-dir build-gui --output-on-failure
+    env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen QT_STYLE_OVERRIDE=Fusion \
+      ./build-gui/gui/face-unlock-enroll --render-window setup.png
 
-Run the offscreen scanner regression or render a preview:
+`gui_guided_setup` exercises actual buttons against a local fake daemon: no
+camera-on-launch, consent gating, pose and validation progress, explicit save,
+save retry, cancellation during start, close during start, malformed responses,
+release-failure recovery, and refusal to take over another active enrollment.
+No camera, face image, or biometric profile is used. To render all fixture states:
 
     env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen QT_STYLE_OVERRIDE=Fusion \
-      ./build-gui/gui/face-unlock-enroll --self-test-scanner
-    env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen QT_STYLE_OVERRIDE=Fusion \
-      ./build-gui/gui/face-unlock-enroll --render-scanner scanner.png
-    env -u QT_QPA_PLATFORMTHEME QT_QPA_PLATFORM=offscreen QT_STYLE_OVERRIDE=Fusion \
-      ./build-gui/gui/face-unlock-enroll --benchmark-scanner 300
+      ./build-gui/gui/face-unlock-gui-flow-selftest build-gui/guided-ui
 
-The GUI CI workflow builds the app and runs both tests. Core daemon enrollment
-behavior is covered separately by `enrollment_session`, `profile_storage`,
-`enrollment_controller`, and `enrollment_protocol` CTests.
-
-## Remaining work
-
-- privacy-safe live preview design
-- accessibility and real-camera usability testing
-- production key management
-- calibrated verification thresholds and liveness evaluation
+`gui_async_client` and `gui_enrollment_json` cover transport and response parsing.
+`gui_scanner_widget` continues to cover the parked experimental renderer.
