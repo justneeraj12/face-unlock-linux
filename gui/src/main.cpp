@@ -4,11 +4,15 @@
 #include <QApplication>
 #include <QTimer>
 #include <sys/resource.h>
+#include <sys/prctl.h>
 #include <cstdio>
 
 int main(int argc, char* argv[]) {
   const rlimit no_core{0, 0};
-  if (::setrlimit(RLIMIT_CORE, &no_core) != 0) {
+  // RLIMIT_CORE alone is ignored by piped crash collectors on Linux.
+  if (::setrlimit(RLIMIT_CORE, &no_core) != 0 ||
+      ::prctl(PR_SET_DUMPABLE, 0L, 0L, 0L, 0L) != 0 ||
+      ::prctl(PR_GET_DUMPABLE, 0L, 0L, 0L, 0L) != 0) {
     std::fputs("Cannot disable core dumps; refusing to process biometric previews.\n", stderr);
     return 1;
   }

@@ -23,6 +23,7 @@
 #include <sys/types.h>
 #include <sys/un.h>
 #include <sys/resource.h>
+#include <sys/prctl.h>
 
 #include <opencv2/core.hpp>
 #include <opencv2/videoio.hpp>
@@ -1916,7 +1917,10 @@ bool run_daemon_mode(
 
 int main(int argc, char** argv) {
   const rlimit no_core{0, 0};
-  if (::setrlimit(RLIMIT_CORE, &no_core) != 0) {
+  // RLIMIT_CORE alone is ignored by piped crash collectors on Linux.
+  if (::setrlimit(RLIMIT_CORE, &no_core) != 0 ||
+      ::prctl(PR_SET_DUMPABLE, 0L, 0L, 0L, 0L) != 0 ||
+      ::prctl(PR_GET_DUMPABLE, 0L, 0L, 0L, 0L) != 0) {
     std::cerr << "privacy_error: cannot disable core dumps\n";
     return 1;
   }

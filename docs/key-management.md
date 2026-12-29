@@ -64,8 +64,12 @@ symlink or foreign-owned immediate parent directory and restrict it to 0700.
 Encryption uses libsodium's authenticated `crypto_secretbox` construction with
 a fresh random nonce. Tests verify round trips, nonce variation, wrong-key
 rejection and modified-ciphertext rejection. Temporary serialized plaintext and
-key buffers are wiped on normal and exceptional storage exits. Normal core dumps
-are disabled in the daemon and GUI; the user unit also sets `LimitCORE=0`.
+key buffers are wiped on normal and exceptional storage exits. The daemon and
+GUI set and verify `PR_SET_DUMPABLE=0` before application startup and also set a
+zero core-size limit; the user unit sets `LimitCORE=0`. The process-level flag
+matters because piped crash collectors can ignore `RLIMIT_CORE`. It also restricts
+unprivileged debugger attachment. See the Linux [core dump rules](https://man7.org/linux/man-pages/man5/core.5.html)
+and [dumpable flag](https://man7.org/linux/man-pages/man2/PR_SET_DUMPABLE.2const.html).
 
 These are storage safeguards, not hardware-backed key protection. Anyone able
 to read both the key and ciphertext can decrypt the profile. Same-user process
