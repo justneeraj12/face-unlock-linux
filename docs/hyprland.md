@@ -110,10 +110,16 @@ Its isolated `scripts/test-face-unlock-integration.py` renders every style and
 checks helper fallback without locking a session or opening a camera.
 
 On the development laptop, the updated package, user daemon, and Nocturne label
-are installed. This is not yet a live unlock acceptance result: a committed
-profile, successful live match, separately approved PAM change, and real face/
-password unlock tests are still required. Theme installation alone does not
-enable face authentication.
+are installed. On 2026-12-28, guided enrollment was committed and a live CPU
+match succeeded with two matching frames in 1,496 ms; camera release was confirmed.
+After explicit approval, the Hyprlock-only PAM addition was installed with a
+root-owned backup. `pamtester -v hyprlock USER authenticate` then succeeded without
+password input, and the camera was again confirmed closed.
+
+This is not yet a full lock-screen acceptance result: real Hyprlock rendering,
+face unlock, and password fallback still need a user-driven lock/unlock test.
+Theme installation alone does not enable face authentication. These functional
+checks do not establish spoof resistance; presentation-attack protection is absent.
 
 ## Read-only planning
 
@@ -170,9 +176,12 @@ Safe today:
 - inspect the Hyprlock PAM plan
 - run fixture-only dry-run tests
 
-Not enabled today:
+Configured locally, still awaiting a real lock-screen acceptance test:
 
-- automatic Hyprlock unlocking
+- automatic Hyprlock face unlocking and password fallback
+
+Not enabled by this integration:
+
 - unattended PAM modification
 - greetd or display-manager login integration
 - low-light lock-surface illumination
