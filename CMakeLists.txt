@@ -19,6 +19,9 @@ include(CTest)
 if(BUILD_TESTING)
   add_test(NAME setup_config COMMAND python3 ${CMAKE_SOURCE_DIR}/scripts/test-setup.py)
   set_tests_properties(setup_config PROPERTIES TIMEOUT 15)
+  add_test(NAME user_service_sandbox COMMAND python3 ${CMAKE_SOURCE_DIR}/scripts/test-user-service.py
+    ${CMAKE_SOURCE_DIR}/packaging/systemd/face-unlockd.service)
+  set_tests_properties(user_service_sandbox PROPERTIES TIMEOUT 25 SKIP_RETURN_CODE 77)
 endif()
 
 option(WITH_TORCH "Build daemon with optional LibTorch/TorchScript support" OFF)

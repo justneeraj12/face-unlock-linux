@@ -6,6 +6,9 @@ This project follows a lightweight changelog format inspired by Keep a Changelog
 
 ## Unreleased
 
+- Fix Ubuntu 26.04 user-service startup failing with 218/CAPABILITIES when
+  ProtectKernelModules is combined with NoNewPrivileges; retain NoNewPrivileges
+  and add a real user-manager sandbox smoke test using a camera-free command.
 - Replace the enrollment dashboard with Get ready, Scan/check, and Save steps.
   Move diagnostics, the manual auth test, privacy, and deletion into settings.
 - Remove the pin-field animation from normal setup; retain its developer previews.

@@ -64,6 +64,22 @@ Expected socket permissions:
 
     srw-------
 
+### Ubuntu 26.04 startup failure
+
+An older unit combined `ProtectKernelModules=true` with `NoNewPrivileges=true`.
+On the tested unprivileged Ubuntu user manager, that combination fails before
+the daemon starts with `218/CAPABILITIES`. The current template omits
+`ProtectKernelModules`: the desktop-user service has no kernel-module capability
+to begin with. `NoNewPrivileges` and the other sandbox controls remain enabled.
+
+After updating the installed unit from the current package, reload and restart:
+
+    systemctl --user daemon-reload
+    systemctl --user restart face-unlockd.service
+
+The camera-free `user_service_sandbox` CTest checks the actual user manager, not
+just the unit's syntax. This fix does not enable authentication or modify PAM.
+
 ## Test IPC
 
 Test ping:

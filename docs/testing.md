@@ -14,6 +14,7 @@ The project uses CTest.
 
 Current CTest cases:
 
+- user_service_sandbox
 - crypto_selftest
 - detector_selftest
 - lockscreen_auth_policy
@@ -109,6 +110,12 @@ third-failure fallback, and rejection of development or unreleased-camera succes
 permissions, symlinks, FIFO refusal, and a disabled-daemon integration check.
 `enrollment_controller` checks that slow camera closure cannot report successful
 cancellation until release is confirmed.
+
+`user_service_sandbox` runs `/usr/bin/true` in a transient user service with the
+shipped sandbox settings. It catches real user-manager startup failures such as
+Ubuntu 26.04's `218/CAPABILITIES` failure from combining `ProtectKernelModules`
+with `NoNewPrivileges`. It never starts the daemon or camera, and skips with code
+77 if no user manager is available (for example, a containerized CI runner).
 
 ## CI
 

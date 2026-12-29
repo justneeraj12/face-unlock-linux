@@ -11,7 +11,7 @@ The compatibility baseline currently exercised locally is:
 - Ubuntu 26.04.1 LTS, x86_64
 - Linux 7.0
 - Hyprland 0.53.3
-- Hyprlock 0.9.6 installed locally; guarded automatic PAM setup requires 0.9.8+
+- Hyprlock 0.9.8 installed locally; guarded automatic PAM setup requires 0.9.8+
 - OpenCV 4.10
 - GCC 15 and CMake 4.2
 
@@ -99,6 +99,21 @@ to your own locker config is a separate opt-in; the installer does not do it.
 Review position and monitor placement against your existing theme first.
 The label does not install PAM or start face authentication. Live Hyprlock
 rendering and password fallback still need testing on the actual desktop.
+
+## Nocturne integration
+
+The companion `custom_theme_ubuntu` project now includes a display-only
+`lock-face-status` wrapper and a shared status label in all ten lock styles.
+The label follows the theme accent and survives the configuration regeneration
+that Nocturne performs before locking. Existing password inputs are unchanged.
+Its isolated `scripts/test-face-unlock-integration.py` renders every style and
+checks helper fallback without locking a session or opening a camera.
+
+On the development laptop, the updated package, user daemon, and Nocturne label
+are installed. This is not yet a live unlock acceptance result: a committed
+profile, successful live match, separately approved PAM change, and real face/
+password unlock tests are still required. Theme installation alone does not
+enable face authentication.
 
 ## Read-only planning
 
